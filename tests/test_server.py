@@ -15,6 +15,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PORT = 17999
+sys.path.insert(0, str(REPO / "app"))
+from pose import backend as pose  # noqa: E402
+
 STUB = f"""#!{sys.executable}
 import os, sys, time
 a = sys.argv; prompt = next(x for x in a if x.startswith('--prompt='))[9:]
@@ -39,6 +42,20 @@ finally:
 """
 
 
+POSE_STUB = f"""#!{sys.executable}
+import json, sys, pathlib
+sys.path.insert(0, {str(REPO / 'app/pose')!r})
+t = json.load(open(sys.argv[2]))
+open(t['root'] + '/pose-task', 'w').write(json.dumps(t))
+print('@device mps')
+if 'cpu' in t.get('prompt', ''): sys.exit('GPU_NOT_USED')
+if pathlib.Path(t['image']).read_bytes() == b'empty': sys.exit('NO_PERSON_FOUND')
+print('@node sampler'); print('50%| | 1/2')
+for p in t['outputs'].values(): open(p, 'wb').write(b'png')
+"""
+POSE = {"style": "oil", "person": "woman", "build": "average", "clothes": "drapery", "light": "side", "size": "768x1024"}
+
+
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -53,6 +70,17 @@ class ServerTest(unittest.TestCase):
         py = cls.home / "photo-env/mflux/bin/python"
         py.write_text('#!/bin/sh\ncp "$2" "$3" && echo 896x656\n')
         py.chmod(0o755)
+        py = cls.home / "pose-env/bin/python"
+        py.parent.mkdir(parents=True)
+        py.write_text(POSE_STUB)
+        py.chmod(0o755)
+        (cls.home / "ComfyUI").mkdir()
+        (cls.home / "ComfyUI/main.py").touch()
+        for b in pose.BACKENDS.values():
+            for m in b["models"]:
+                d = cls.home / "models" / m["repo"].replace("/", "--")
+                d.mkdir(parents=True, exist_ok=True)
+                (d / ".aistudio-complete").touch()
         for m in ("mflux-community--flux2-klein-4b-mflux-q4", "filipstrand--Z-Image-Turbo-mflux-4bit", "dgrauet--ltx-2.3-mlx-q4", "mlx-community--gemma-3-12b-it-4bit"):
             (cls.home / "models" / m).mkdir(parents=True)
             (cls.home / "models" / m / ".aistudio-complete").touch()
@@ -136,6 +164,41 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(args[args.index("--image") + 2], "0.6")
         self.assertEqual([p for p in (self.home / "uploads").iterdir() if p.name.startswith(".")], [])
         self.assertEqual(self.call("/api/photo", {"prompt": "a", "mode": "edit"})[0], 400)
+
+    def test_pose(self):
+        _, up = self.call("/api/upload", b"photo", {"X-Filename": "me.jpg"})
+        i = self.call("/api/skeleton", {"image": up["file"], "backend": "sd15"})[1]["id"]
+        skeleton = self.wait(i, "done", "error")["skeleton"]
+        i = self.call("/api/pose", {**POSE, "backend": "sd15", "skeleton": skeleton, "extra": "grey hair"})[1]["id"]
+        job = self.wait(i, "done", "error")
+        self.assertEqual(job["status"], "done", job)
+        task = json.loads((self.home / "pose-task").read_text())
+        # 出图任务只能拿到骨架图，拿不到参考照片
+        self.assertTrue(task["image"].endswith(skeleton + "_sd15.png"))
+        self.assertNotIn(Path(up["file"]).name, json.dumps(task))
+        self.assertIn("nude", task["negative"])
+        self.assertIn("grey hair", task["prompt"])
+        self.assertEqual(list((self.home / "cache").glob("pose-*")), [])
+        ok = {**POSE, "backend": "sdxl", "skeleton": skeleton}
+        for bad in ({"skeleton": up["file"]}, {"extra": "Naked"}, {"extra": "a teenager"}, {"extra": "短发"}, {"style": "x"}, {"backend": "x"}, {"strength": "nan"}):
+            self.assertEqual(self.call("/api/pose", {**ok, **bad})[0], 400, bad)
+        i = self.call("/api/pose", {**ok, "extra": "cpu"})[1]["id"]
+        self.assertIn("GPU", self.wait(i, "error")["error"])
+        _, up = self.call("/api/upload", b"empty", {"X-Filename": "wall.png"})
+        i = self.call("/api/skeleton", {"image": up["file"], "backend": "sdxl"})[1]["id"]
+        self.assertIn("没有在图里找到人", self.wait(i, "error")["error"])
+
+    def test_pose_workflows(self):
+        """出图工作流只有一个图片入口（骨架），骨架工作流关闭脸部识别。"""
+        flows = {n: json.loads((REPO / f"app/pose/workflows/{n}.json").read_text()) for n in ("skeleton", "sdxl", "sd15")}
+        for name in pose.BACKENDS:
+            loads = [k for k, v in flows[name].items() if v["class_type"] == "LoadImage"]
+            self.assertEqual(loads, ["skeleton"])
+            self.assertEqual(flows[name]["sampler"]["inputs"]["denoise"], 1.0)
+            files = [m["files"][0] for m in pose.BACKENDS[name]["models"][:2]]
+            used = [flows[name]["model"]["inputs"]["ckpt_name"], flows[name]["controlnet"]["inputs"]["control_net_name"]]
+            self.assertEqual(files, used)
+        self.assertTrue(all(flows["skeleton"][k]["inputs"]["detect_face"] == "disable" for k in ("thin", "thick")))
 
     def test_cancel_and_oom(self):
         slow = self.call("/api/photo", {"prompt": "slow", "size": "768x768"})[1]["id"]

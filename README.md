@@ -1,11 +1,12 @@
 # AI Studio
 
-在自己的 Mac 上生成照片和视频的中文 App。文字生图、图片生图、文字生视频、图片生视频都在一个 App 里，一次只运行一个任务，做完再做下一个。
+在自己的 Mac 上生成照片和视频的中文 App。文字生图、图片生图、姿势研习、文字生视频、图片生视频都在一个 App 里，一次只运行一个任务，做完再做下一个。
 
 | 页面 | 程序 | 模型 |
 |---|---|---|
 | 照片 | [mflux](https://github.com/filipstrand/mflux) 0.25.0 | Z-Image Turbo，4-bit |
 | 照片（改图） | 同上 | FLUX.2 Klein 4B，4-bit |
+| 姿势研习 | [ComfyUI](https://github.com/comfyanonymous/ComfyUI) 0.50.0 + [comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | SDXL 或 SD 1.5，加 OpenPose ControlNet |
 | 视频 | [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) 0.19.1 | LTX-2.3 int4，另需 Gemma 3 12B 4-bit 理解提示词 |
 
 需要：Apple 芯片、macOS 14 以上、16GB 内存。
@@ -29,7 +30,8 @@ curl -fsSL https://raw.githubusercontent.com/profunction/PhotoVideo/claude/intel
 2. 第一次使用时，界面会列出模型的实际大小和许可证。勾选同意后才下载；中断后可以接着下。
 3. **先在“照片”页生成一张 768×768 的图。** 成功后再去“视频”页下载模型，试一段 2 秒的视频。
 4. 图片生图片：在“照片”页把“方式”改成“按要求改图”（需另外下载改图模型）或“照着图片重画”（用照片模型，不用再下载）。
-5. 作品保存在 `~/AIStudio/outputs`。
+5. 姿势研习：选参考图 → 提取骨架 → 确认预览 → 选风格、人物、服装和光线 → 生成。
+6. 作品保存在 `~/AIStudio/outputs`。
 
 退出：点界面右上角“退出”，或在程序坞的 AI Studio 图标上点右键选“退出”，后台程序会一起停止。
 只关掉网页的话，没有任务时约 3 分钟后自动退出；有任务时会先做完。
@@ -47,9 +49,21 @@ curl -fsSL https://raw.githubusercontent.com/profunction/PhotoVideo/claude/intel
 - “应用程序”里的 AI Studio
 - 个人文件夹里的 `AIStudio` 文件夹（程序、模型、作品和日志都在里面）
 
-## 姿势参考图
+## 姿势研习
 
-单独的 ComfyUI 工作流，见 [comfyui/README.md](comfyui/README.md)。
+参考图只用来提取骨架（脸部识别关闭）。出图时程序只拿到骨架图，拿不到参考照片，所以画出来的是全新的虚构人物。
+
+**使用范围：** 仅供私人艺术研习，只画穿着衣服的虚构成年人物。不做换脸、真人身份迁移或裸露改图，不涉及未成年人。请遵守所在地法规和各模型的许可证。
+
+| 模型 | 下载约 | 16GB 内存 |
+|---|---|---|
+| SDXL + ControlNet | 9.9 GB | 能放下但偏紧，请关掉其他软件 |
+| SD 1.5 fp16 + ControlNet | 3.4 GB | 比较宽松，也更快。先画 3/4 大小再放大细化 |
+
+实际大小以 App 里显示的为准。ComfyUI 每次任务单独启动，跑完就关闭，归还内存；启动后会先确认正在使用 GPU（MPS），否则停止。
+默认不加 `--force-fp16`，由 ComfyUI 自动选择精度。
+
+工作流在 `app/pose/workflows/`（ComfyUI 的 API 格式）。想在 ComfyUI 自己的界面里用，见 [comfyui/README.md](comfyui/README.md)，那是另外一份独立安装，用 App 的话不需要。
 
 ## 开发
 
@@ -60,4 +74,5 @@ python3 -m unittest discover tests
 - `install.sh`：安装和更新，版本号固定在文件开头
 - `app/server.py`：本地服务和任务队列，只用标准库
 - `app/index.html`：界面
+- `app/pose/`：姿势研习。`backend.py` 是后端接口（以后可接 mflux），`runner.py` 负责启停 ComfyUI
 - `app/launcher.applescript`：编译成 AI Studio.app

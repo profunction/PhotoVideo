@@ -1,0 +1,198 @@
+{
+ "skeleton": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "骨架图（不是参考照片）"
+  }
+ },
+ "model": {
+  "class_type": "CheckpointLoaderSimple",
+  "inputs": {
+   "ckpt_name": "v1-5-pruned-emaonly-fp16.safetensors"
+  },
+  "_meta": {
+   "title": "底模"
+  }
+ },
+ "positive": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "model",
+    1
+   ],
+   "text": ""
+  },
+  "_meta": {
+   "title": "描述"
+  }
+ },
+ "negative": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "model",
+    1
+   ],
+   "text": ""
+  },
+  "_meta": {
+   "title": "负面提示词"
+  }
+ },
+ "controlnet": {
+  "class_type": "ControlNetLoader",
+  "inputs": {
+   "control_net_name": "control_v11p_sd15_openpose_fp16.safetensors"
+  },
+  "_meta": {
+   "title": "OpenPose ControlNet"
+  }
+ },
+ "pose": {
+  "class_type": "ControlNetApplyAdvanced",
+  "inputs": {
+   "positive": [
+    "positive",
+    0
+   ],
+   "negative": [
+    "negative",
+    0
+   ],
+   "control_net": [
+    "controlnet",
+    0
+   ],
+   "image": [
+    "skeleton",
+    0
+   ],
+   "strength": 0.85,
+   "start_percent": 0.0,
+   "end_percent": 1.0
+  },
+  "_meta": {
+   "title": "姿势控制"
+  }
+ },
+ "latent": {
+  "class_type": "EmptyLatentImage",
+  "inputs": {
+   "width": 768,
+   "height": 1024,
+   "batch_size": 1
+  },
+  "_meta": {
+   "title": "起始尺寸"
+  }
+ },
+ "sampler": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "model",
+    0
+   ],
+   "positive": [
+    "pose",
+    0
+   ],
+   "negative": [
+    "pose",
+    1
+   ],
+   "latent_image": [
+    "latent",
+    0
+   ],
+   "seed": 0,
+   "steps": 25,
+   "cfg": 7.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 1.0
+  },
+  "_meta": {
+   "title": "生成"
+  }
+ },
+ "decode": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "refine",
+    0
+   ],
+   "vae": [
+    "model",
+    2
+   ]
+  },
+  "_meta": {
+   "title": "解码"
+  }
+ },
+ "save": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "decode",
+    0
+   ],
+   "filename_prefix": "result"
+  },
+  "_meta": {
+   "title": "保存"
+  }
+ },
+ "upscale": {
+  "class_type": "LatentUpscale",
+  "inputs": {
+   "samples": [
+    "sampler",
+    0
+   ],
+   "upscale_method": "bislerp",
+   "width": 768,
+   "height": 1024,
+   "crop": "disabled"
+  },
+  "_meta": {
+   "title": "放大到最终尺寸"
+  }
+ },
+ "refine": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "model",
+    0
+   ],
+   "positive": [
+    "pose",
+    0
+   ],
+   "negative": [
+    "pose",
+    1
+   ],
+   "latent_image": [
+    "upscale",
+    0
+   ],
+   "seed": 0,
+   "steps": 25,
+   "cfg": 7.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 0.5
+  },
+  "_meta": {
+   "title": "细化"
+  }
+ }
+}

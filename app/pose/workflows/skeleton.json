@@ -1,0 +1,71 @@
+{
+ "photo": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "参考图（只用来提取骨架）"
+  }
+ },
+ "thin": {
+  "class_type": "OpenposePreprocessor",
+  "inputs": {
+   "image": [
+    "photo",
+    0
+   ],
+   "detect_hand": "enable",
+   "detect_body": "enable",
+   "detect_face": "disable",
+   "resolution": 1024,
+   "scale_stick_for_xinsr_cn": "disable"
+  },
+  "_meta": {
+   "title": "骨架（SD 1.5 用）"
+  }
+ },
+ "thick": {
+  "class_type": "OpenposePreprocessor",
+  "inputs": {
+   "image": [
+    "photo",
+    0
+   ],
+   "detect_hand": "enable",
+   "detect_body": "enable",
+   "detect_face": "disable",
+   "resolution": 1024,
+   "scale_stick_for_xinsr_cn": "enable"
+  },
+  "_meta": {
+   "title": "骨架（SDXL 用，线条较粗）"
+  }
+ },
+ "save_sd15": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "thin",
+    0
+   ],
+   "filename_prefix": "sd15"
+  },
+  "_meta": {
+   "title": "保存"
+  }
+ },
+ "save_sdxl": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "thick",
+    0
+   ],
+   "filename_prefix": "sdxl"
+  },
+  "_meta": {
+   "title": "保存"
+  }
+ }
+}

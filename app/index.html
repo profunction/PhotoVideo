@@ -24,6 +24,7 @@ pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:220px;ov
 .job{border-top:1px solid var(--line);padding:12px 0}.job:first-of-type{border-top:0}.job:last-child{padding-bottom:0}
 .top{display:flex;gap:10px;justify-content:space-between;align-items:center}.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 progress{width:100%;height:8px;accent-color:var(--acc);margin:8px 0 2px}
+#skeleton{margin-bottom:14px}#skeleton img{display:block;max-width:100%;max-height:300px;margin:0 auto 8px;border-radius:8px}
 #view img,#view video{display:block;max-width:100%;max-height:62vh;margin:0 auto 12px;border-radius:8px}
 .acts{display:flex;gap:8px;flex-wrap:wrap}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
@@ -33,7 +34,7 @@ progress{width:100%;height:8px;accent-color:var(--acc);margin:8px 0 2px}
 label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8px;align-items:flex-start;color:var(--text)}
 #off{position:fixed;inset:0;background:var(--bg);display:grid;place-content:center;text-align:center;padding:24px}
 </style></head><body>
-<header><h1>AI Studio</h1><nav role="tablist"><button role="tab" data-tab="photo">照片</button><button role="tab" data-tab="video">视频</button></nav>
+<header><h1>AI Studio</h1><nav role="tablist"><button role="tab" data-tab="photo">照片</button><button role="tab" data-tab="pose">姿势研习</button><button role="tab" data-tab="video">视频</button></nav>
 <span class="dim" id="free"></span><button id="quit">退出</button></header>
 <main><div>
 <div class="card" id="setup" hidden></div>
@@ -48,6 +49,16 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <label data-for="text redraw">步数<input name="steps" type="number" min="2" max="30" value="9"></label></div>
 <details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
 <button class="main">生成照片</button><p class="bad" role="alert"></p></form>
+<form class="card" id="pose" hidden>
+<label>模型<select name="backend"><option value="sdxl">SDXL（人体更准，较慢）</option><option value="sd15">SD 1.5（快速，省内存）</option></select></label>
+<div class="pick" data-for="pose"><img alt="参考图" hidden><button type="button">① 选参考图…</button><button type="button" id="extract">② 提取骨架</button></div>
+<div id="skeleton" hidden><img alt="提取出的骨架"><p class="dim">确认骨架和参考图的动作一致。不对就换一张图。</p></div>
+<div class="row"><label>风格<select name="style"></select></label><label>人物（虚构）<select name="person"></select></label><label>体型<select name="build"></select></label><label>服装<select name="clothes"></select></label><label>光线<select name="light"></select></label>
+<label>尺寸<select name="size"><option value="768x1024">768 × 1024 竖</option><option value="832x1216">832 × 1216 竖</option><option value="1024x768">1024 × 768 横</option><option value="1216x832">1216 × 832 横</option><option value="1024x1024">1024 × 1024 方</option></select></label></div>
+<label>补充描述（可留空，请用英文）<input name="extra" maxlength="400" placeholder="例如：short grey hair, standing on a wooden box"></label>
+<details><summary>更多选项</summary><div class="row"><label>步数<input name="steps" type="number" min="10" max="40" value="25"></label><label>姿势强度<input name="strength" type="number" min="0.3" max="1.2" step="0.05" value="0.85"></label></div><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
+<p class="dim">参考图只用来提取骨架，不会用到长相。<span id="device">出图前会先确认 GPU 可用。</span></p>
+<button class="main">③ 生成研习图</button><p class="bad" role="alert"></p></form>
 <form class="card" id="video" hidden>
 <label>方式<select name="mode"><option value="text">文字生成视频</option><option value="image">图片生成视频</option></select></label>
 <div class="pick" data-for="image" hidden><img alt="已选图片" hidden><button type="button">选择图片…</button><span class="dim">也可以在作品里点“用来做视频”</span></div>
@@ -71,14 +82,15 @@ function el(tag,props={},...kids){const e=Object.assign(document.createElement(t
 async function api(path,data){let r;try{r=await fetch(path,data===undefined?{}:{method:"POST",body:JSON.stringify(data)})}catch{throw Error("连不上 AI Studio，请重新打开它。")}
  const j=await r.json();if(!r.ok)throw Error(j.error);return j}
 const fileURL=f=>"/files/"+encodeURI(f);
-let tab="photo",state=null,image=null,known=new Set,first=true,setupKey="";
+let tab="photo",state=null,image=null,skeleton=null,known=new Set,first=true,setupKey="";
 
-function show(t){tab=t;for(const f of["photo","video"])$("#"+f).hidden=f!==t;
+function show(t){tab=t;for(const f of["photo","pose","video"])$("#"+f).hidden=f!==t;
  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));setup()}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.tab));
 
-async function setup(){if(!state)return;const box=$("#setup"),g=tab==="photo"&&$("#photo").mode.value==="edit"?"edit":tab,ok=state.installed[g]&&state.ready[g];
- $("#"+tab+" .main").disabled=!ok;
+async function setup(){if(!state)return;const box=$("#setup"),g=tab==="pose"?"pose_"+$("#pose").backend.value:tab==="photo"&&$("#photo").mode.value==="edit"?"edit":tab,ok=state.installed[g]&&state.ready[g];
+ $("#"+tab+" .main").disabled=!ok||tab==="pose"&&!skeleton;$("#extract").disabled=!ok||!image;
+ if(state.device)$("#device").textContent=state.device==="mps"?"上次出图使用 GPU（MPS）。":"上次没有用到 GPU。";
  const loading=state.jobs.some(j=>j.kind==="download"&&["queued","running","cancelling"].includes(j.status));
  const key=[g,ok,loading,state.installed[g]].join();if(key===setupKey)return;setupKey=key;
  box.hidden=ok;if(ok)return;
@@ -101,7 +113,7 @@ function jobs(){const now=Date.now()/1000,list=state.jobs.slice().reverse().filt
  list.sort((a,b)=>(b.status==="running")-(a.status==="running"));
  $("#jobs").hidden=!list.length;const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.dataset.id));
  $("#list").replaceChildren(...list.map(j=>{const live=["running","cancelling"].includes(j.status),d=el("div",{className:"job"});
-  const top=el("div",{className:"top"},el("span",{className:"name",textContent:({photo:"照片：",video:"视频：",download:""})[j.kind]+j.title,title:j.title}));
+  const top=el("div",{className:"top"},el("span",{className:"name",textContent:({photo:"照片：",video:"视频：",pose:"研习：",download:"",skeleton:""})[j.kind]+j.title,title:j.title}));
   if(j.status==="running"||j.status==="queued")top.append(el("button",{textContent:"取消",onclick(){this.disabled=true;api("/api/cancel",{id:j.id}).catch(e=>alert(e.message))}}));
   d.append(top);if(live)d.append(el("progress",{max:100,value:j.progress}));
   if(j.status==="error"){d.append(el("p",{className:"bad",textContent:j.error}));if(j.detail){const x=el("details",{open:open.has(j.id)},el("summary",{textContent:"详细信息"}),el("pre",{textContent:j.detail}));x.dataset.id=j.id;d.append(x)}}
@@ -114,8 +126,8 @@ function view(i){const v=$("#view"),vid=i.file.endsWith(".mp4");v.hidden=false;
  const m=vid?el("video",{src:fileURL(i.file),controls:true,loop:true,autoplay:true,muted:true,playsInline:true}):el("img",{src:fileURL(i.file),alt:i.prompt});
  const acts=el("div",{className:"acts"},el("button",{textContent:"在访达中显示",onclick(){api("/api/reveal",{file:i.file}).catch(e=>alert(e.message))}}));
  if(!vid)acts.append(el("button",{textContent:"改这张图",onclick(){setMode("photo","edit");setImage(i.file);show("photo");$("#photo").prompt.value="";$("#photo").prompt.focus()}}),el("button",{textContent:"用来做视频",onclick(){setMode("video","image");setImage(i.file);show("video");$("#video").prompt.focus()}}));
- acts.append(el("button",{textContent:"再用这个提示词",onclick(){const f=$(vid?"#video":"#photo");setMode(f.id,vid&&!i.from_image?"text":vid?"image":i.mode||"text");f.prompt.value=i.prompt;if(f.size.querySelector(`[value="${i.size}"]`))f.size.value=i.size;show(f.id)}}));
- v.replaceChildren(m,el("p",{textContent:i.prompt}),el("p",{className:"dim",textContent:`${({edit:"改图 · ",redraw:"重画 · "})[i.mode]||""}${i.size.replace("x"," × ")} · ${vid?i.seconds+" 秒":i.steps+" 步"} · 种子 ${i.seed}`}),acts)}
+ if(i.mode!=="pose")acts.append(el("button",{textContent:"再用这个提示词",onclick(){const f=$(vid?"#video":"#photo");setMode(f.id,vid&&!i.from_image?"text":vid?"image":i.mode||"text");f.prompt.value=i.prompt;if(f.size.querySelector(`[value="${i.size}"]`))f.size.value=i.size;show(f.id)}}));
+ v.replaceChildren(m,el("p",{textContent:i.prompt}),el("p",{className:"dim",textContent:`${({edit:"改图 · ",redraw:"重画 · ",pose:"研习 · "})[i.mode]||""}${i.size.replace("x"," × ")} · ${vid?i.seconds+" 秒":i.steps+" 步"} · 种子 ${i.seed}`}),acts)}
 async function gallery(latest){const g=await api("/api/gallery");$("#empty").hidden=g.length>0;
  $("#grid").replaceChildren(...g.map(i=>{const vid=i.file.endsWith(".mp4");
   return el("button",{type:"button",title:i.prompt,onclick(){view(i);$("#view").scrollIntoView({block:"nearest"})}},vid?el("video",{src:fileURL(i.file)+"#t=0.1",muted:true,preload:"metadata"}):el("img",{src:fileURL(i.file),alt:i.prompt,loading:"lazy"}),...(vid?[el("span",{textContent:"视频"})]:[]))}));
@@ -124,18 +136,23 @@ async function gallery(latest){const g=await api("/api/gallery");$("#empty").hid
 const HINT={text:"例如：清晨的海边小镇，薄雾，柔和阳光，写实摄影",edit:"直接说要改什么，例如：把背景换成海边日落，人物保持不变",redraw:"描述想要的样子，例如：同样的场景，水彩画风格，暖色调"};
 function setMode(id,m){const f=$("#"+id);f.mode.value=m;f.querySelectorAll("[data-for]").forEach(e=>e.hidden=!e.dataset.for.split(" ").includes(m));if(id==="photo")f.prompt.placeholder=HINT[m];setup()}
 for(const id of["photo","video"])$("#"+id).mode.onchange=e=>setMode(id,e.target.value);
-function setImage(f){image=f;const v=$("#video");document.querySelectorAll(".pick img").forEach((t,n)=>{t.hidden=false;
+function setImage(f){image=f;skeleton=null;$("#skeleton").hidden=true;setup();const v=$("#video");document.querySelectorAll(".pick img").forEach((t,n)=>{t.hidden=false;
  if(!n)t.onload=()=>{const r=t.naturalWidth/t.naturalHeight;v.size.value=r>1.2?"704x448":r<.83?"448x704":"512x512"};t.src=fileURL(f)})}
-document.querySelectorAll(".pick button").forEach(b=>b.onclick=()=>$("#file").click());
+document.querySelectorAll(".pick button:not(#extract)").forEach(b=>b.onclick=()=>$("#file").click());
 $("#file").onchange=async e=>{const f=e.target.files[0],err=$("#"+tab+" .bad");if(!f)return;err.textContent="";
  try{const r=await fetch("/api/upload",{method:"POST",headers:{"X-Filename":encodeURIComponent(f.name)},body:f}),j=await r.json();if(!r.ok)throw Error(j.error);setImage(j.file)}catch(x){err.textContent=x.message}e.target.value=""};
-for(const id of["photo","video"])$("#"+id).onsubmit=async e=>{e.preventDefault();const f=e.target,err=f.querySelector(".bad"),d=Object.fromEntries(new FormData(f));err.textContent="";
- if(d.mode!=="text"){if(!image){err.textContent="请先选择一张图片。";return}d.image=image}
+api("/api/pose/options").then(o=>{for(const k in o)$("#pose")[k].replaceChildren(...o[k].map(([v,t])=>new Option(t,v)))});
+$("#pose").backend.onchange=()=>setup();
+$("#extract").onclick=async()=>{const err=$("#pose .bad");err.textContent="";try{await api("/api/skeleton",{image,backend:$("#pose").backend.value})}catch(x){err.textContent=x.message}};
+function setSkeleton(f){skeleton=f;$("#skeleton img").src=fileURL(f+"_sdxl.png");$("#skeleton").hidden=false;setup()}
+for(const id of["photo","pose","video"])$("#"+id).onsubmit=async e=>{e.preventDefault();const f=e.target,err=f.querySelector(".bad"),d=Object.fromEntries(new FormData(f));err.textContent="";
+ if(id==="pose")d.skeleton=skeleton;else if(d.mode!=="text"){if(!image){err.textContent="请先选择一张图片。";return}d.image=image}
  try{await api("/api/"+id,d)}catch(x){err.textContent=x.message}};
 $("#quit").onclick=async()=>{const busy=state?.jobs.some(j=>["queued","running"].includes(j.status));
  if(busy&&!confirm("还有任务没完成，退出会取消它。确定退出吗？"))return;await api("/api/quit",{}).catch(()=>{});es.close();$("#off").hidden=false};
 const es=new EventSource("/api/events");
 es.onmessage=e=>{$("#off").hidden=true;state=JSON.parse(e.data);$("#free").textContent="硬盘剩余 "+gb(state.free);setup();jobs();
+ const sk=state.jobs.filter(j=>j.skeleton&&!known.has(j.skeleton));sk.forEach(j=>known.add(j.skeleton));if(sk.length&&!first)setSkeleton(sk.at(-1).skeleton);
  const done=state.jobs.filter(j=>j.file&&!known.has(j.file));done.forEach(j=>known.add(j.file));
  if(first||done.length)gallery(first?null:done.at(-1).file).catch(()=>{});first=false};
 es.onerror=()=>setTimeout(()=>{if(es.readyState!==1)$("#off").hidden=false},4000);

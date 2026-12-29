@@ -1,0 +1,32 @@
+{
+ "styles": {
+  "drawing": {"name": "古典写生", "text": "classical academic figure study, graphite and white chalk on toned paper, careful proportions, soft shading"},
+  "sculpture": {"name": "雕塑", "text": "photograph of a neoclassical marble sculpture, carved stone drapery, museum lighting, visible chisel detail"},
+  "oil": {"name": "油画", "text": "classical oil painting, old master technique, rich glazes, visible brushwork, chiaroscuro"},
+  "charcoal": {"name": "炭笔素描", "text": "expressive charcoal gesture drawing on rough paper, strong contour lines, smudged shadows"}
+ },
+ "people": {
+  "woman": {"name": "成年女性", "text": "fictional adult woman, 30 years old"},
+  "man": {"name": "成年男性", "text": "fictional adult man, 30 years old"},
+  "older": {"name": "年长者", "text": "fictional elderly person, 70 years old, weathered features"}
+ },
+ "builds": {
+  "average": {"name": "中等", "text": "average build"},
+  "slim": {"name": "修长", "text": "slender build"},
+  "athletic": {"name": "健壮", "text": "athletic muscular build"},
+  "heavy": {"name": "丰满厚实", "text": "heavy-set build"}
+ },
+ "clothes": {
+  "leotard": {"name": "练功服", "text": "wearing a long-sleeve dance leotard and leggings"},
+  "drapery": {"name": "古典长袍", "text": "fully dressed in a long classical draped robe with deep folds"},
+  "sport": {"name": "运动服", "text": "wearing a fitted t-shirt and running tights"},
+  "plain": {"name": "衬衫长裤", "text": "wearing a loose linen shirt and trousers"}
+ },
+ "lights": {
+  "side": {"name": "侧光", "text": "strong single side light"},
+  "soft": {"name": "柔光", "text": "soft diffused north window light"},
+  "back": {"name": "逆光", "text": "rim light from behind, clear silhouette"}
+ },
+ "common": "full body, single figure, plain neutral background, anatomy reference for artists",
+ "negative": "bad anatomy, extra limbs, distorted hands, extra fingers, fused fingers, cropped feet, multiple people, lowres, blurry, jpeg artifacts, watermark, text, signature, nude, nudity, naked, nsfw, child, teenager"
+}

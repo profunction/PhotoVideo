@@ -12,12 +12,15 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+
+from pose import backend as pose
 
 ROOT = Path(os.environ.get("AISTUDIO_HOME", Path.home() / "AIStudio"))
 PORT = int(os.environ.get("AISTUDIO_PORT", "17861"))
@@ -29,7 +32,8 @@ PHOTO_BIN = ROOT / "photo-env/mflux/bin/mflux-generate-z-image-turbo"
 EDIT_BIN = ROOT / "photo-env/mflux/bin/mflux-generate-flux2-edit"
 VIDEO_BIN = ROOT / "video/.venv/bin/ltx-2-mlx"
 GB = 10**9
-BINS = {"photo": PHOTO_BIN, "edit": EDIT_BIN, "video": VIDEO_BIN}
+COMFY = ROOT / "ComfyUI/main.py"  # 安装脚本最后才放好它，所以存在就代表装完整了
+BINS = {"photo": PHOTO_BIN, "edit": EDIT_BIN, "video": VIDEO_BIN, "pose_sdxl": COMFY, "pose_sd15": COMFY}
 SPARE = 10 * GB  # 下载后至少留这么多空间，给系统和虚拟内存用
 
 GROUPS = {
@@ -56,6 +60,8 @@ GROUPS = {
         },
     ],
 }
+GROUPS |= {f"pose_{name}": b["models"] for name, b in pose.BACKENDS.items()}
+POSE_SIZES = {(768, 1024), (832, 1216), (1024, 768), (1216, 832), (1024, 1024)}
 PHOTO_SIZES = {(512, 512), (768, 768), (1024, 1024), (768, 1024), (1024, 768), (720, 1280), (1280, 720)}
 IMAGE_SIDES = {768, 1024}  # 图生图保持原图比例，这里只选大小
 # 改动程度 → mflux 的参考强度（越大越像原图）
@@ -93,10 +99,14 @@ def dir_bytes(path):
 
 def explain(kind, code, log):
     """把日志翻译成用户能看懂的原因。"""
+    if "GPU_NOT_USED" in log:
+        return "没有检测到 GPU，已停止，免得用 CPU 跑很久。请重启 Mac 再试；还是不行就把详细信息发给我。"
+    if "NO_PERSON_FOUND" in log:
+        return "没有在图里找到人。请换一张全身清楚、没被挡住的图。"
     low = log.lower()
     has = lambda *words: any(w in low for w in words)  # noqa: E731
     if code in (-9, 137) or has("insufficient memory", "out of memory", "outofmemory", "metal::malloc", "jetsam"):
-        tip = "换小一点的尺寸" if kind == "photo" else "把时长改成 1 秒或换成 512x512"
+        tip = "换小一点的尺寸" if kind == "photo" else "改用 SD 1.5（快速）" if kind in ("pose", "skeleton") else "把时长改成 1 秒或换成 512x512"
         return f"内存不够，任务被系统停止了。请关掉浏览器其他标签页和不用的软件，或{tip}，再试一次。"
     if has("no space left"):
         return "硬盘空间不够了。请清理一些空间后再试。"
@@ -125,6 +135,7 @@ class Studio:
         self.proc = None
         self.closing = False
         self.info_cache = {}
+        self.device = None
 
     # ---------- 状态 ----------
     def bump(self):
@@ -147,6 +158,7 @@ class Studio:
             "ready": {g: ready(g) for g in GROUPS},
             "installed": {g: b.exists() for g, b in BINS.items()},
             "free": shutil.disk_usage(ROOT).free,
+            "device": self.device,
             "jobs": jobs,
         }
 
@@ -204,6 +216,39 @@ class Studio:
             "video", prompt, _size=size, _secs=secs, _seed=as_seed(d), _image=image, size="x".join(map(str, size))
         )
 
+    def add_skeleton(self, d):
+        image = pick_image(d)
+        self.require(pose_group(d))
+        return self.add("skeleton", "提取骨架", _image=image)
+
+    def add_pose(self, d):
+        group = pose_group(d)
+        skeleton = str(d.get("skeleton", ""))
+        # 只接受本 App 提取出来的骨架图，参考照片本身不会进入出图流程
+        image = safe_file(f"{skeleton}_{d['backend']}.png") if re.fullmatch(r"uploads/skeleton_[0-9a-f]{12}", skeleton) else None
+        if image is None:
+            raise UserError("请先选参考图并提取骨架。")
+        try:
+            title, prompt = pose.compose(d)
+        except KeyError:
+            raise UserError("不支持这个选项。") from None
+        except ValueError as e:
+            raise UserError(str(e)) from None
+        try:
+            strength = float(d.get("strength", 0.85))
+        except (TypeError, ValueError):
+            strength = -1
+        if not 0.3 <= strength <= 1.2:
+            raise UserError("姿势强度要在 0.3 到 1.2 之间。")
+        size = parse_size(d, POSE_SIZES)
+        steps = as_int(d.get("steps", 25), "步数", 10, 40)
+        self.require(group)
+        task = {
+            "backend": d["backend"], "image": str(image), "prompt": prompt, "negative": pose.TEMPLATES["negative"],
+            "size": size, "steps": steps, "strength": strength, "seed": as_seed(d),
+        }  # fmt: skip
+        return self.add("pose", title, size="x".join(map(str, size)), _task=task)
+
     def require(self, group):
         if not BINS[group].exists():
             raise UserError("这项功能还没安装好，请重新运行一次安装命令。")
@@ -213,10 +258,10 @@ class Studio:
     def model_info(self, group):
         """从 Hugging Face 查询实际大小和许可证，不用写死的数字。"""
         if group not in self.info_cache:
-            repos = [m["repo"] for m in GROUPS[group]]
+            query = json.dumps([{"repo": m["repo"], "files": m.get("files")} for m in GROUPS[group]])
             try:
                 r = subprocess.run(
-                    [str(PHOTO_PY), str(APP / "hf_worker.py"), "info", *repos],
+                    [str(PHOTO_PY), str(APP / "hf_worker.py"), "info", query],
                     capture_output=True, text=True, timeout=120, env=child_env(online=True),
                 )  # fmt: skip
                 items = json.loads(r.stdout.strip().splitlines()[-1])
@@ -376,6 +421,58 @@ class Studio:
         self.update(job, size=f"{w}x{h}")
         return w, h
 
+    def run_comfy(self, job, task, on_text):
+        """在独立进程里启动 ComfyUI 跑一个任务，跑完就关掉。"""
+        (ROOT / "cache").mkdir(exist_ok=True)
+        work = tempfile.mkdtemp(prefix="pose-", dir=ROOT / "cache")
+
+        def on_line(line):
+            if line.startswith("@device "):
+                self.device = line.split()[1]
+                self.update(job, stage="GPU 已就绪，正在载入模型…", progress=8)
+            else:
+                on_text(line)
+
+        try:
+            self.update(job, stage="正在启动 ComfyUI…", progress=2)
+            return self.execute(job, pose.command(ROOT, work, task), on_line)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def run_skeleton(self, job):
+        base = UPLOADS / f"skeleton_{job['id']}"
+        outputs = {f"save_{b}": f"{base}_{b}.png" for b in pose.BACKENDS}
+
+        def on_text(line):
+            if line.startswith("@node"):
+                self.update(job, stage="正在提取骨架…", progress=min(90, job["progress"] + 20))
+
+        if self.run_comfy(job, {"image": str(job["_image"]), "outputs": outputs}, on_text):
+            self.update(job, status="done", progress=100, stage="完成", skeleton="uploads/" + base.name)
+
+    def run_pose(self, job):
+        task = job["_task"]
+        out = OUT / f"pose_{time.strftime('%Y%m%d_%H%M%S')}_{task['seed']}.png"
+        two = task["backend"] == "sd15"
+        spans = {"sampler": (15, 50 if two else 92, "正在作画"), "refine": (52, 92, "正在放大细化")}
+        node = None
+
+        def on_text(line):
+            nonlocal node
+            m = re.search(r"%\|.*?(\d+)/(\d+)", line)
+            if line.startswith("@node "):
+                node = line[6:]
+                if node == "decode":
+                    self.update(job, stage="正在解码并保存…", progress=94)
+            elif m and node in spans:
+                lo, hi, label = spans[node]
+                n, total = int(m[1]), int(m[2])
+                self.update(job, stage=f"{label}：第 {n}/{total} 步", progress=lo + (hi - lo) * n // total)
+
+        if self.run_comfy(job, {**task, "outputs": {"save": str(out)}}, on_text):
+            meta = {"prompt": job["title"], "text": task["prompt"], "size": job["size"], "steps": task["steps"]}
+            self.finish(job, out, {**meta, "seed": task["seed"], "mode": "pose", "backend": task["backend"]})
+
     def run_video(self, job):
         (w, h), secs, seed, image = job["_size"], job["_secs"], job["_seed"], job["_image"]
         out = OUT / f"video_{time.strftime('%Y%m%d_%H%M%S')}_{seed}.mp4"
@@ -430,7 +527,7 @@ class Studio:
                 target = model_dir(i["repo"])
                 if (target / ".aistudio-complete").exists():
                     continue
-                cmd = [str(PHOTO_PY), str(APP / "hf_worker.py"), "download", i["repo"], str(target)]
+                cmd = [str(PHOTO_PY), str(APP / "hf_worker.py"), "download", i["repo"], str(target), *i.get("files", [])]
                 if not self.execute(job, cmd, lambda _: None, online=True):
                     return
                 (target / ".aistudio-complete").touch()
@@ -520,6 +617,12 @@ def safe_file(rel):
     p = (ROOT / str(rel)).resolve()
     ok = p.parent in (OUT.resolve(), UPLOADS.resolve()) and p.is_file() and not p.name.startswith(".")
     return p if ok else None
+
+
+def pose_group(d):
+    if d.get("backend") not in pose.BACKENDS:
+        raise UserError("不支持这个模型。")
+    return "pose_" + d["backend"]
 
 
 def pick_image(d):
@@ -653,6 +756,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.events()
             elif path == "/api/gallery":
                 self.reply(gallery())
+            elif path == "/api/pose/options":
+                names = {k: [[i, v["name"]] for i, v in pose.TEMPLATES[g].items()] for k, g in pose.CHOICES.items()}
+                self.reply(names)
             elif path.startswith("/api/models/") and path.rsplit("/", 1)[1] in GROUPS:
                 self.reply(S.model_info(path.rsplit("/", 1)[1]))
             elif path.startswith("/files/") and (f := safe_file(path[7:])):
@@ -686,6 +792,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply({"id": S.add_photo(d)})
             elif path == "/api/video":
                 self.reply({"id": S.add_video(d)})
+            elif path == "/api/skeleton":
+                self.reply({"id": S.add_skeleton(d)})
+            elif path == "/api/pose":
+                self.reply({"id": S.add_pose(d)})
             elif path == "/api/download":
                 self.reply({"id": S.add_download(d)})
             elif path == "/api/cancel":
