@@ -53,9 +53,9 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <label>模型<select name="backend"><option value="sdxl">SDXL（人体更准，较慢）</option><option value="sd15">SD 1.5（快速，省内存）</option></select></label>
 <div class="pick" data-for="pose"><img alt="参考图" hidden><button type="button">① 选参考图…</button><button type="button" id="extract">② 提取骨架</button></div>
 <div id="skeleton" hidden><img alt="提取出的骨架"><p class="dim">确认骨架和参考图的动作一致。不对就换一张图。</p></div>
-<div class="row"><label>风格<select name="style"></select></label><label>人物（虚构）<select name="person"></select></label><label>体型<select name="build"></select></label><label>服装<select name="clothes"></select></label><label>光线<select name="light"></select></label>
+<div>
 <label>尺寸<select name="size"><option value="768x1024">768 × 1024 竖</option><option value="832x1216">832 × 1216 竖</option><option value="1024x768">1024 × 768 横</option><option value="1216x832">1216 × 832 横</option><option value="1024x1024">1024 × 1024 方</option></select></label></div>
-<label>自由描述（请用英文，可留空）<textarea name="extra" maxlength="1000" placeholder="例如：dancing on a rainy street at night, neon lights, film photo"></textarea></label><p class="dim">上面的选项都可以“不指定”，全部由你自己写。人物固定是穿着衣服的虚构成年人。</p>
+<label>自由描述（请用英文，可留空）<textarea name="extra" maxlength="1000" placeholder="例如：dancing on a rainy street at night, neon lights, film photo"></textarea></label><p class="dim">风格、动作、场景、光线都由你自己写。人物固定是穿着衣服的虚构成年人。</p>
 <details><summary>更多选项</summary><div class="row"><label>步数<input name="steps" type="number" min="10" max="40" value="25"></label><label>姿势强度<input name="strength" type="number" min="0.3" max="1.2" step="0.05" value="0.85"></label></div><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
 <p class="dim">参考图只用来提取骨架，不会用到长相。<span id="device">出图前会先确认 GPU 可用。</span></p>
 <button class="main">③ 生成研习图</button><p class="bad" role="alert"></p></form>
@@ -145,7 +145,6 @@ function setImage(f){image=f;skeleton=null;$("#skeleton").hidden=true;setup();co
 document.querySelectorAll(".pick button:not(#extract)").forEach(b=>b.onclick=()=>$("#file").click());
 $("#file").onchange=async e=>{const f=e.target.files[0],err=$("#"+tab+" .bad");if(!f)return;err.textContent="";
  try{const r=await fetch("/api/upload",{method:"POST",headers:{"X-Filename":encodeURIComponent(f.name)},body:f}),j=await r.json();if(!r.ok)throw Error(j.error);setImage(j.file)}catch(x){err.textContent=x.message}e.target.value=""};
-api("/api/pose/options").then(o=>{for(const k in o)$("#pose")[k].replaceChildren(new Option("不指定",""),...o[k].map(([v,t])=>new Option(t,v)))});
 $("#pose").backend.onchange=()=>setup();
 $("#extract").onclick=async()=>{const err=$("#pose .bad");err.textContent="";try{await api("/api/skeleton",{image,backend:$("#pose").backend.value})}catch(x){err.textContent=x.message}};
 function setSkeleton(f){skeleton=f;$("#skeleton img").src=fileURL(f+"_sdxl.png");$("#skeleton").hidden=false;setup()}

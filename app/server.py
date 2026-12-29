@@ -230,8 +230,6 @@ class Studio:
             raise UserError("请先选参考图并提取骨架。")
         try:
             title, prompt = pose.compose(d)
-        except KeyError:
-            raise UserError("不支持这个选项。") from None
         except ValueError as e:
             raise UserError(str(e)) from None
         try:
@@ -786,9 +784,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.events()
             elif path == "/api/gallery":
                 self.reply(gallery())
-            elif path == "/api/pose/options":
-                names = {k: [[i, v["name"]] for i, v in pose.TEMPLATES[g].items()] for k, g in pose.CHOICES.items()}
-                self.reply(names)
             elif path.startswith("/api/models/") and path.rsplit("/", 1)[1] in GROUPS:
                 self.reply(S.model_info(path.rsplit("/", 1)[1]))
             elif path.startswith("/files/") and (f := safe_file(path[7:])):
