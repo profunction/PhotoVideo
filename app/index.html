@@ -42,7 +42,8 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <div class="pick" data-for="edit redraw" hidden><img alt="已选图片" hidden><button type="button">选择图片…</button><span class="dim">也可以在作品里点“改这张图”</span></div>
 <label>提示词<textarea name="prompt" maxlength="2000" placeholder="例如：清晨的海边小镇，薄雾，柔和阳光，写实摄影"></textarea></label>
 <div class="row"><label data-for="text">尺寸<select name="size"><option value="512x512">512 × 512（最快）</option><option value="768x768" selected>768 × 768</option><option value="768x1024">768 × 1024 竖</option><option value="1024x768">1024 × 768 横</option><option value="1024x1024">1024 × 1024</option><option value="720x1280">720 × 1280 竖</option><option value="1280x720">1280 × 720 横</option></select></label>
-<label data-for="edit redraw" hidden>大小（保持原图比例）<select name="side"><option value="768">标准（约 768）</option><option value="1024">较大（约 1024，更慢）</option></select></label>
+<label data-for="edit redraw" hidden>大小<select name="side"><option value="768">标准（约 768）</option><option value="1024">较大（约 1024，更慢）</option></select></label>
+<label data-for="edit" hidden>画面形状<select name="shape"><option value="same">和原图一样</option><option value="tall">竖长（适合画全身）</option><option value="wide">横长（适合加背景）</option></select></label>
 <label data-for="redraw" hidden>改动程度<select name="strength"><option value="small">小，很像原图</option><option value="medium" selected>中</option><option value="large">大，只留大致构图</option></select></label>
 <label data-for="text redraw">步数<input name="steps" type="number" min="2" max="30" value="9"></label></div>
 <details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>

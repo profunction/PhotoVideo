@@ -60,6 +60,8 @@ PHOTO_SIZES = {(512, 512), (768, 768), (1024, 1024), (768, 1024), (1024, 768), (
 IMAGE_SIDES = {768, 1024}  # 图生图保持原图比例，这里只选大小
 # 改动程度 → mflux 的参考强度（越大越像原图）
 STRENGTHS = {"small": 0.6, "medium": 0.4, "large": 0.2}
+# 改图时可以换画面形状，例如从头像画出全身：形状 → 边长 → 宽高
+SHAPES = {"tall": {768: (576, 1024), 1024: (768, 1360)}, "wide": {768: (1024, 576), 1024: (1360, 768)}}
 EDIT_STEPS = 4  # FLUX.2 Klein 蒸馏版固定 4 步
 # 两阶段流程会把宽高对齐到 64 的倍数，所以“480p”实际是 704x448。
 VIDEO_SIZES = {(704, 448), (448, 704), (512, 512)}
@@ -181,12 +183,15 @@ class Studio:
         side = as_int(d.get("side", 768), "大小", 512, 1024)
         if side not in IMAGE_SIDES or d.get("strength", "medium") not in STRENGTHS:
             raise UserError("不支持这个选项。")
+        shape = d.get("shape", "same") if edit else "same"
+        if shape != "same" and shape not in SHAPES:
+            raise UserError("不支持这个选项。")
         steps = EDIT_STEPS if edit else as_int(d.get("steps", 9), "步数", 1, 30)
         image = pick_image(d)
         self.require("edit" if edit else "photo")
         return self.add(
             "photo", prompt, mode=d["mode"], size="", _side=side, _steps=steps, _seed=as_seed(d), _image=image,
-            _strength=STRENGTHS[d.get("strength", "medium")],
+            _strength=STRENGTHS[d.get("strength", "medium")], _shape=shape,
         )  # fmt: skip
 
     def add_video(self, d):
@@ -365,8 +370,11 @@ class Studio:
         if r.returncode:
             raise UserError("这张图片打不开，可能已损坏。请换一张 JPG 或 PNG 试试。")
         size = r.stdout.strip().splitlines()[-1]
-        self.update(job, size=size)
-        return map(int, size.split("x"))
+        w, h = map(int, size.split("x"))
+        if job["_shape"] != "same":  # 参考图保持原样，只改输出画面的形状
+            w, h = SHAPES[job["_shape"]][job["_side"]]
+        self.update(job, size=f"{w}x{h}")
+        return w, h
 
     def run_video(self, job):
         (w, h), secs, seed, image = job["_size"], job["_secs"], job["_seed"], job["_image"]

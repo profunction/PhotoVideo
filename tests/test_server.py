@@ -126,6 +126,9 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(args[0].endswith("flux2-edit"))
         self.assertEqual((args[args.index("--width") + 1], args[args.index("--steps") + 1]), ("896", "4"))
         self.assertIn("--image-paths", args)
+        i = self.call("/api/photo", {**base, "mode": "edit", "shape": "tall"})[1]["id"]
+        self.assertEqual(self.wait(i, "done", "error")["size"], "576x1024")
+        self.assertEqual(self.call("/api/photo", {**base, "mode": "edit", "shape": "x"})[0], 400)
         i = self.call("/api/photo", {**base, "mode": "redraw", "strength": "small"})[1]["id"]
         job = self.wait(i, "done", "error")
         self.assertEqual((job["status"], job["size"]), ("done", "896x656"))
