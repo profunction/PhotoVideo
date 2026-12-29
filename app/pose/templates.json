@@ -1,4 +1,4 @@
 {
- "common": "fictional adult person, fully clothed, single figure",
- "negative": "bad anatomy, extra limbs, distorted hands, extra fingers, fused fingers, cropped feet, multiple people, lowres, blurry, jpeg artifacts, watermark, text, signature, nude, nudity, naked, nsfw, child, teenager"
+  "common": "adult, teenager",
+  "negative": "child, kid, toddler, baby"
 }
