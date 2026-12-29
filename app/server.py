@@ -586,8 +586,7 @@ def clean_prompt(d):
         raise UserError("请先写提示词。")
     if len(p) > 2000:
         raise UserError("提示词太长了，请控制在 2000 字以内。")
-    if pose.NUDE.search(p):
-        raise UserError("AI Studio 不生成裸露内容，也不会把照片里的人改成没穿衣服。请改一下描述。")
+    
     return p
 
 
