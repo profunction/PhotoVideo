@@ -1,0 +1,57 @@
+# AI Studio
+
+在自己的 Mac 上生成照片和视频的中文 App。一个 App 连接两个模型，一次只运行一个任务，做完再做下一个。
+
+| 页面 | 程序 | 模型 |
+|---|---|---|
+| 照片 | [mflux](https://github.com/filipstrand/mflux) 0.25.0 | Z-Image Turbo，4-bit |
+| 视频 | [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) 0.19.1 | LTX-2.3 int4，另需 Gemma 3 12B 4-bit 理解提示词 |
+
+需要：Apple 芯片、macOS 14 以上、16GB 内存。
+
+> 状态：界面、排队、取消和报错已用假的生成程序测试过；**还没有在真实 Mac 上安装和生成过**。
+> 16GB 内存能否跑动视频，要以实际测试为准。
+
+## 安装
+
+打开“终端”（按 Command + 空格，输入“终端”，回车），粘贴下面这行，回车：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/profunction/PhotoVideo/claude/intelligent-cannon-wrmukt/install.sh | bash
+```
+
+脚本先检查 macOS、芯片、内存和硬盘，不符合就停下。它不需要管理员密码，不删除文件，也不会下载模型。
+
+## 使用
+
+1. 双击“应用程序”里的 **AI Studio**，浏览器会打开界面。
+2. 第一次使用时，界面会列出模型的实际大小和许可证。勾选同意后才下载；中断后可以接着下。
+3. **先在“照片”页生成一张 768×768 的图。** 成功后再去“视频”页下载模型，试一段 2 秒的视频。
+4. 作品保存在 `~/AIStudio/outputs`。
+
+退出：点界面右上角“退出”，或在程序坞的 AI Studio 图标上点右键选“退出”，后台程序会一起停止。
+只关掉网页的话，没有任务时约 3 分钟后自动退出；有任务时会先做完。
+
+联网：只有安装、查询模型信息和下载模型时联网。生成时强制离线，不上传任何内容。
+
+## 更新
+
+重新运行一次上面的安装命令。模型和作品会保留。
+
+## 卸载
+
+先退出 AI Studio，把 `~/AIStudio/outputs` 里想留的作品移走，再把下面两项拖进废纸篓：
+
+- “应用程序”里的 AI Studio
+- 个人文件夹里的 `AIStudio` 文件夹（程序、模型、作品和日志都在里面）
+
+## 开发
+
+```bash
+python3 -m unittest discover tests
+```
+
+- `install.sh`：安装和更新，版本号固定在文件开头
+- `app/server.py`：本地服务和任务队列，只用标准库
+- `app/index.html`：界面
+- `app/launcher.applescript`：编译成 AI Studio.app

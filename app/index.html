@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Studio</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f1,#161816);--card:light-dark(#fff,#1f2220);--line:light-dark(#d9dcd5,#363a36);--text:light-dark(#1c211d,#e9ece7);--dim:light-dark(#5d665e,#9ea79f);--acc:light-dark(#1f6b4a,#5cc391);--on:light-dark(#fff,#0c1a13);--bad:light-dark(#a8321f,#ff9a86)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 14px}
+button:disabled{opacity:.5;cursor:default}button.main{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600;padding:10px 20px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+header{display:flex;gap:20px;align-items:center;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:wrap}
+h1{font-size:17px;margin:0}h2{font-size:15px;margin:0 0 10px}nav{display:flex;gap:4px;flex:1}
+nav button{border:0;background:none;color:var(--dim)}nav button[aria-selected=true]{color:var(--acc);font-weight:600;background:var(--bg)}
+main{display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:24px;padding:24px;max-width:1280px;margin:auto;align-items:start}
+@media(max-width:820px){main{grid-template-columns:1fr;padding:16px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+label{display:block;margin-bottom:14px;color:var(--dim);font-size:13px}
+label>textarea,label>select,label>input{display:block;width:100%;margin-top:5px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}
+textarea{min-height:110px;resize:vertical}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dim{color:var(--dim);font-size:13px}.bad{color:var(--bad)}p{margin:0 0 10px}a{color:var(--acc)}
+details{margin-bottom:14px}summary{cursor:pointer;color:var(--dim);font-size:13px;margin-bottom:8px}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:220px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px;user-select:text}
+.job{border-top:1px solid var(--line);padding:12px 0}.job:first-of-type{border-top:0}.job:last-child{padding-bottom:0}
+.top{display:flex;gap:10px;justify-content:space-between;align-items:center}.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+progress{width:100%;height:8px;accent-color:var(--acc);margin:8px 0 2px}
+#view img,#view video{display:block;max-width:100%;max-height:62vh;margin:0 auto 12px;border-radius:8px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+#grid button{padding:0;overflow:hidden;aspect-ratio:1;position:relative}#grid img,#grid video{width:100%;height:100%;object-fit:cover;display:block}
+#grid span{position:absolute;left:6px;bottom:6px;background:#000a;color:#fff;font-size:11px;padding:1px 7px;border-radius:6px}
+.pick{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}.pick img{width:72px;height:72px;object-fit:cover;border-radius:8px}
+label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8px;align-items:flex-start;color:var(--text)}
+#off{position:fixed;inset:0;background:var(--bg);display:grid;place-content:center;text-align:center;padding:24px}
+</style></head><body>
+<header><h1>AI Studio</h1><nav role="tablist"><button role="tab" data-tab="photo">照片</button><button role="tab" data-tab="video">视频</button></nav>
+<span class="dim" id="free"></span><button id="quit">退出</button></header>
+<main><div>
+<div class="card" id="setup" hidden></div>
+<form class="card" id="photo">
+<label>提示词<textarea name="prompt" maxlength="2000" placeholder="例如：清晨的海边小镇，薄雾，柔和阳光，写实摄影"></textarea></label>
+<div class="row"><label>尺寸<select name="size"><option value="512x512">512 × 512（最快）</option><option value="768x768" selected>768 × 768</option><option value="768x1024">768 × 1024 竖</option><option value="1024x768">1024 × 768 横</option><option value="1024x1024">1024 × 1024</option><option value="720x1280">720 × 1280 竖</option><option value="1280x720">1280 × 720 横</option></select></label>
+<label>步数<input name="steps" type="number" min="1" max="30" value="9"></label></div>
+<details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
+<button class="main">生成照片</button><p class="bad" role="alert"></p></form>
+<form class="card" id="video" hidden>
+<label>方式<select name="mode"><option value="text">文字生成视频</option><option value="image">图片生成视频</option></select></label>
+<div class="pick" id="pick" hidden><img id="thumb" alt="已选图片" hidden><button type="button" id="choose">选择图片…</button><span class="dim">也可以在作品里点“用来做视频”</span><input type="file" id="file" accept=".png,.jpg,.jpeg,.webp,.heic,.heif" hidden></div>
+<label>提示词<textarea name="prompt" maxlength="2000" placeholder="描述画面和动作，例如：海浪轻拍沙滩，镜头慢慢向前推进"></textarea></label>
+<div class="row"><label>尺寸（约 480p）<select name="size"><option value="704x448">704 × 448 横</option><option value="448x704">448 × 704 竖</option><option value="512x512">512 × 512 方</option></select></label>
+<label>时长<select name="seconds"><option value="1">1 秒</option><option value="2" selected>2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option></select></label></div>
+<details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
+<p class="dim">低内存模式已开启。16GB 内存建议先试 1–2 秒，并关掉其他软件。</p>
+<button class="main">生成视频</button><p class="bad" role="alert"></p></form>
+</div><div>
+<section class="card" id="jobs" hidden><h2>任务（一个做完才会开始下一个）</h2><div id="list"></div></section>
+<section class="card" id="view" hidden></section>
+<section class="card"><h2>作品</h2><p class="dim" id="empty">还没有作品。生成后会自动保存到“个人文件夹 / AIStudio / outputs”。</p><div id="grid"></div></section>
+</div></main>
+<div id="off" hidden><div><h2>AI Studio 已停止</h2><p class="dim">可以关闭这个网页。要再次使用，请双击“应用程序”里的 AI Studio。</p></div></div>
+<script>
+const $=s=>document.querySelector(s),gb=n=>(n/1e9).toFixed(1)+" GB";
+// 用户内容一律走 textContent，不拼 HTML
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+async function api(path,data){let r;try{r=await fetch(path,data===undefined?{}:{method:"POST",body:JSON.stringify(data)})}catch{throw Error("连不上 AI Studio，请重新打开它。")}
+ const j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const fileURL=f=>"/files/"+encodeURI(f);
+let tab="photo",state=null,image=null,shown=null,known=new Set,first=true,setupKey="";
+
+function show(t){tab=t;for(const f of["photo","video"])$("#"+f).hidden=f!==t;
+ document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));setup()}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.tab));
+
+async function setup(){if(!state)return;const box=$("#setup"),g=tab,ok=state.installed[g]&&state.ready[g];
+ $("#"+g+" .main").disabled=!ok;
+ const loading=state.jobs.some(j=>j.kind==="download"&&["queued","running","cancelling"].includes(j.status));
+ const key=[g,ok,loading,state.installed[g]].join();if(key===setupKey)return;setupKey=key;
+ box.hidden=ok;if(ok)return;
+ if(!state.installed[g]){box.replaceChildren(el("p",{textContent:"这项功能还没安装好，请重新运行一次安装命令。"}));return}
+ if(loading){box.replaceChildren(el("h2",{textContent:"模型下载中"}),el("p",{className:"dim",textContent:"进度在“任务”里。可以取消，下次会接着下。"}));return}
+ box.replaceChildren(el("p",{className:"dim",textContent:"正在查询模型大小和许可证…"}));
+ let i;try{i=await api("/api/models/"+g)}catch(e){if(setupKey!==key)return;
+  box.replaceChildren(el("p",{className:"bad",textContent:e.message}),el("button",{textContent:"重试",onclick(){setupKey="";setup()}}));return}
+ if(setupKey!==key)return;
+ const agree=el("input",{type:"checkbox"}),go=el("button",{className:"main",textContent:"同意并下载",disabled:true}),err=el("p",{className:"bad"});
+ agree.onchange=()=>go.disabled=!agree.checked||!i.enough;
+ go.onclick=async()=>{go.disabled=true;try{await api("/api/download",{group:g,agree:true})}catch(e){err.textContent=e.message;go.disabled=false}};
+ const link=(t,u)=>el("a",{textContent:t,href:u,target:"_blank",rel:"noreferrer"});
+ box.replaceChildren(el("h2",{textContent:"使用前需要下载模型"}),
+  ...i.items.map(m=>el("p",{},el("strong",{textContent:m.name}),el("br"),`${gb(m.bytes)}${m.done?"（已下载）":""} · 许可证：${m.license||"页面未标明"} · `,link("模型页面","https://huggingface.co/"+m.repo)," · ",link("原始模型与许可证","https://huggingface.co/"+m.base),m.gated?"（需要登录授权）":"")),
+  el("p",{className:i.enough?"dim":"bad",textContent:`还需下载 ${gb(i.remaining)}，硬盘剩余 ${gb(i.free)}。`+(i.enough?"":`空间不够，下载后还要留出 ${gb(i.spare)}，请先清理。`)}),
+  el("label",{className:"check"},agree,"我看过许可证并同意，开始下载"),go,err)}
+
+function jobs(){const now=Date.now()/1000,list=state.jobs.slice().reverse().filter(j=>["queued","running","cancelling"].includes(j.status)||(j.status==="error"||j.status==="cancelled")&&now-j.ended<3600).slice(0,12);
+ list.sort((a,b)=>(b.status==="running")-(a.status==="running"));
+ $("#jobs").hidden=!list.length;const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.dataset.id));
+ $("#list").replaceChildren(...list.map(j=>{const live=["running","cancelling"].includes(j.status),d=el("div",{className:"job"});
+  const top=el("div",{className:"top"},el("span",{className:"name",textContent:({photo:"照片：",video:"视频：",download:""})[j.kind]+j.title,title:j.title}));
+  if(j.status==="running"||j.status==="queued")top.append(el("button",{textContent:"取消",onclick(){this.disabled=true;api("/api/cancel",{id:j.id}).catch(e=>alert(e.message))}}));
+  d.append(top);if(live)d.append(el("progress",{max:100,value:j.progress}));
+  if(j.status==="error"){d.append(el("p",{className:"bad",textContent:j.error}));if(j.detail){const x=el("details",{open:open.has(j.id)},el("summary",{textContent:"详细信息"}),el("pre",{textContent:j.detail}));x.dataset.id=j.id;d.append(x)}}
+  else{const s=el("span",{className:"dim",textContent:j.stage});if(live)s.append(el("span",{className:"clock"}));if(live)s.lastChild.dataset.t=j.started;d.append(s)}
+  return d}));tick()}
+function tick(){document.querySelectorAll(".clock").forEach(c=>{const s=Math.max(0,Math.floor(Date.now()/1000-c.dataset.t));c.textContent=` · 已用 ${Math.floor(s/60)} 分 ${s%60} 秒`})}
+setInterval(tick,1000);
+
+function view(i){shown=i;const v=$("#view"),vid=i.file.endsWith(".mp4");v.hidden=false;
+ const m=vid?el("video",{src:fileURL(i.file),controls:true,loop:true,autoplay:true,muted:true,playsInline:true}):el("img",{src:fileURL(i.file),alt:i.prompt});
+ const acts=el("div",{className:"acts"},el("button",{textContent:"在访达中显示",onclick(){api("/api/reveal",{file:i.file}).catch(e=>alert(e.message))}}));
+ if(!vid)acts.append(el("button",{textContent:"用来做视频",onclick(){setImage(i.file);show("video");$("#video").prompt.focus()}}));
+ acts.append(el("button",{textContent:"再用这个提示词",onclick(){const f=$(vid?"#video":"#photo");f.prompt.value=i.prompt;f.size.value=i.size;show(f.id)}}));
+ v.replaceChildren(m,el("p",{textContent:i.prompt}),el("p",{className:"dim",textContent:`${i.size.replace("x"," × ")} · ${vid?i.seconds+" 秒":i.steps+" 步"} · 种子 ${i.seed}`}),acts)}
+async function gallery(latest){const g=await api("/api/gallery");$("#empty").hidden=g.length>0;
+ $("#grid").replaceChildren(...g.map(i=>{const vid=i.file.endsWith(".mp4");
+  return el("button",{type:"button",title:i.prompt,onclick(){view(i);$("#view").scrollIntoView({block:"nearest"})}},vid?el("video",{src:fileURL(i.file)+"#t=0.1",muted:true,preload:"metadata"}):el("img",{src:fileURL(i.file),alt:i.prompt,loading:"lazy"}),...(vid?[el("span",{textContent:"视频"})]:[]))}));
+ const n=latest&&g.find(i=>i.file===latest);if(n)view(n)}
+
+function setImage(f){image=f;const v=$("#video");v.mode.value="image";$("#pick").hidden=false;const t=$("#thumb");t.hidden=false;
+ t.onload=()=>{const r=t.naturalWidth/t.naturalHeight;v.size.value=r>1.2?"704x448":r<.83?"448x704":"512x512"};t.src=fileURL(f)}
+$("#video").mode.onchange=e=>$("#pick").hidden=e.target.value!=="image";
+$("#choose").onclick=()=>$("#file").click();
+$("#file").onchange=async e=>{const f=e.target.files[0],err=$("#video .bad");if(!f)return;err.textContent="";
+ try{const r=await fetch("/api/upload",{method:"POST",headers:{"X-Filename":encodeURIComponent(f.name)},body:f}),j=await r.json();if(!r.ok)throw Error(j.error);setImage(j.file)}catch(x){err.textContent=x.message}e.target.value=""};
+for(const id of["photo","video"])$("#"+id).onsubmit=async e=>{e.preventDefault();const f=e.target,err=f.querySelector(".bad"),d=Object.fromEntries(new FormData(f));err.textContent="";
+ if(id==="video"){if(d.mode==="image"){if(!image){err.textContent="请先选择一张图片。";return}d.image=image}}
+ try{await api("/api/"+id,d)}catch(x){err.textContent=x.message}};
+$("#quit").onclick=async()=>{const busy=state?.jobs.some(j=>["queued","running"].includes(j.status));
+ if(busy&&!confirm("还有任务没完成，退出会取消它。确定退出吗？"))return;await api("/api/quit",{}).catch(()=>{});es.close();$("#off").hidden=false};
+const es=new EventSource("/api/events");
+es.onmessage=e=>{$("#off").hidden=true;state=JSON.parse(e.data);$("#free").textContent="硬盘剩余 "+gb(state.free);setup();jobs();
+ const done=state.jobs.filter(j=>j.file&&!known.has(j.file));done.forEach(j=>known.add(j.file));
+ if(first||done.length)gallery(first?null:done.at(-1).file).catch(()=>{});first=false};
+es.onerror=()=>setTimeout(()=>{if(es.readyState!==1)$("#off").hidden=false},4000);
+show("photo");
+</script></body></html>

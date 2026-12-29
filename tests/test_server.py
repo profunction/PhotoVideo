@@ -1,0 +1,147 @@
+"""用假的生成程序测试队列、进度、取消、报错和文件访问。不需要 Mac、模型或网络。
+
+运行: python3 -m unittest discover tests
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+PORT = 17999
+STUB = f"""#!{sys.executable}
+import os, sys, time
+a = sys.argv; prompt = next(x for x in a if x.startswith('--prompt='))[9:]
+lock = os.environ['AISTUDIO_HOME'] + '/lock'
+fd = os.open(lock, os.O_CREAT | os.O_EXCL)  # 同时跑两个任务会在这里失败
+open(os.environ['AISTUDIO_HOME'] + '/args', 'w').write('\\n'.join(a) + '\\nOFFLINE=' + os.environ.get('HF_HUB_OFFLINE', ''))
+def bar(n):
+    for i in range(n + 1):
+        sys.stderr.write(f'\\r{{100*i//n}}%|##| {{i}}/{{n}} [00:00]'); sys.stderr.flush(); time.sleep(.05)
+try:
+    if prompt == 'oom': os.kill(os.getpid(), 9) if os.unlink(lock) is None else 0
+    if prompt == 'slow': time.sleep(60)
+    if 'generate' in a:
+        print('[Encoding prompt] ...', file=sys.stderr); bar(8); bar(3); out = a[a.index('-o') + 1]
+    else:
+        bar(int(a[a.index('--steps') + 1])); out = a[a.index('--output') + 1]
+    open(out, 'wb').write(b'0123456789')
+finally:
+    if os.path.exists(lock): os.unlink(lock)
+"""
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.home = Path(cls.tmp.name)
+        for rel in ("photo-env/mflux/bin/mflux-generate-z-image-turbo", "video/.venv/bin/ltx-2-mlx"):
+            p = cls.home / rel
+            p.parent.mkdir(parents=True)
+            p.write_text(STUB)
+            p.chmod(0o755)
+        for m in ("filipstrand--Z-Image-Turbo-mflux-4bit", "dgrauet--ltx-2.3-mlx-q4", "mlx-community--gemma-3-12b-it-4bit"):
+            (cls.home / "models" / m).mkdir(parents=True)
+            (cls.home / "models" / m / ".aistudio-complete").touch()
+        env = {**os.environ, "AISTUDIO_HOME": str(cls.home), "AISTUDIO_PORT": str(PORT)}
+        cls.proc = subprocess.Popen([sys.executable, str(REPO / "app/server.py")], env=env)
+        for _ in range(50):
+            try:
+                cls.call("/api/health")
+                break
+            except OSError:
+                time.sleep(0.1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.proc.terminate()
+        cls.proc.wait(10)
+        cls.tmp.cleanup()
+
+    @staticmethod
+    def call(path, data=None, headers=None):
+        body = None if data is None else data if isinstance(data, bytes) else json.dumps(data).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", body, headers or {})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(req, timeout=10) as r:
+                raw = r.read()
+                return r.status, json.loads(raw) if "json" in r.headers["Content-Type"] else raw
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    def job(self, job_id):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{PORT}/api/events", timeout=10) as r:
+            state = json.loads(r.readline()[6:])
+        return next(j for j in state["jobs"] if j["id"] == job_id)
+
+    def wait(self, job_id, *status):
+        for _ in range(150):
+            j = self.job(job_id)
+            if j["status"] in status:
+                return j
+            time.sleep(0.1)
+        self.fail(f"任务停在 {j}")
+
+    def test_queue_runs_one_at_a_time(self):
+        ids = [self.call("/api/photo", {"prompt": "--海", "size": "768x768"})[1]["id"]]
+        ids.append(self.call("/api/video", {"prompt": "猫", "size": "704x448", "seconds": 2})[1]["id"])
+        ids.append(self.call("/api/photo", {"prompt": "山", "size": "512x512", "steps": 4})[1]["id"])
+        done = [self.wait(i, "done", "error") for i in ids]
+        self.assertEqual([j["status"] for j in done], ["done"] * 3, done)
+        self.assertLessEqual(done[0]["ended"], done[1]["started"])
+        self.assertLessEqual(done[1]["ended"], done[2]["started"])
+        files = {g["file"] for g in self.call("/api/gallery")[1]}
+        self.assertTrue({j["file"] for j in done} <= files)
+
+    def test_video_command(self):
+        _, up = self.call("/api/upload", b"img", {"X-Filename": "a.png"})
+        i = self.call("/api/video", {"prompt": "x", "size": "448x704", "seconds": 1, "image": up["file"], "seed": 7})[1]["id"]
+        self.assertEqual(self.wait(i, "done", "error")["status"], "done")
+        args = (self.home / "args").read_text().split("\n")
+        for flag in ("--low-ram", "--distilled", "--image", "OFFLINE=1"):
+            self.assertIn(flag, args)
+        self.assertEqual(args[args.index("-f") + 1], "25")
+
+    def test_cancel_and_oom(self):
+        slow = self.call("/api/photo", {"prompt": "slow", "size": "768x768"})[1]["id"]
+        waiting = self.call("/api/photo", {"prompt": "b", "size": "768x768"})[1]["id"]
+        self.wait(slow, "running")
+        self.call("/api/cancel", {"id": waiting})
+        time.sleep(0.5)
+        self.call("/api/cancel", {"id": slow})
+        self.wait(slow, "cancelled")
+        self.wait(waiting, "cancelled")
+        (self.home / "lock").unlink(missing_ok=True)
+        oom = self.call("/api/video", {"prompt": "oom", "size": "704x448"})[1]["id"]
+        self.assertIn("内存不够", self.wait(oom, "error")["error"])
+
+    def test_rejects_bad_input(self):
+        for path, d in [
+            ("/api/photo", {"prompt": " ", "size": "768x768"}),
+            ("/api/photo", {"prompt": "a", "size": "9999x9999"}),
+            ("/api/photo", {"prompt": "a", "size": "768x768", "steps": "abc"}),
+            ("/api/video", {"prompt": "a", "size": "704x448", "image": "../../etc/passwd"}),
+            ("/api/download", {"group": "photo"}),
+        ]:
+            self.assertEqual(self.call(path, d)[0], 400, path)
+        self.assertEqual(self.call("/files/outputs/../server.pid")[0], 404)
+        self.assertEqual(self.call("/api/health", headers={"Host": "evil.com"})[0], 403)
+        self.assertEqual(self.call("/api/quit", {}, {"Origin": "https://evil.com"})[0], 403)
+
+    def test_range(self):
+        (self.home / "outputs/r.mp4").write_bytes(b"0123456789")
+        self.assertEqual(self.call("/files/outputs/r.mp4", headers={"Range": "bytes=2-4"}), (206, b"234"))
+        self.assertEqual(self.call("/files/outputs/r.mp4", headers={"Range": "bytes=-3"}), (206, b"789"))
+
+
+if __name__ == "__main__":
+    unittest.main()
