@@ -11,6 +11,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATES = json.loads((HERE / "templates.json").read_text(encoding="utf-8"))
 
+NUDE = re.compile(
+    r"\b(nude|nudity|naked|nsfw|topless|nipples|genitals|penis|vagina|boobs|breasts|pussy|dick|cock|sex|porn|erotic|explicit)\b",
+    re.I,
+)
+
 ANNOTATORS = {
     "repo": "lllyasviel/Annotators",
     "name": "OpenPose 姿势识别",
@@ -64,6 +69,8 @@ def compose(d):
             parts.append(TEMPLATES[key][val])
     extra = re.sub(r"\s+", " ", str(d.get("prompt", ""))).strip()
     if extra:
+        if NUDE.search(extra):
+            raise ValueError("不支持这个描述词。")
         parts.append(extra)
     full_prompt = ", ".join(p for p in parts if p)
     if not full_prompt:
