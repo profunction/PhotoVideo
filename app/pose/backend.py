@@ -65,10 +65,7 @@ def compose(d):
         if val and key in TEMPLATES and val in TEMPLATES[key]:
             parts.append(TEMPLATES[key][val])
     extra = re.sub(r"\s+", " ", str(d.get("prompt", ""))).strip()
-    if extra:
-        if NUDE.search(extra):
-            raise ValueError("不支持这个描述词。")
-        parts.append(extra)
+    
     full_prompt = ", ".join(p for p in parts if p)
     if not full_prompt:
         raise ValueError("请输入或选择画面描述。")
