@@ -33,7 +33,7 @@ EDIT_BIN = ROOT / "photo-env/mflux/bin/mflux-generate-flux2-edit"
 VIDEO_BIN = ROOT / "video/.venv/bin/ltx-2-mlx"
 GB = 10**9
 COMFY = ROOT / "ComfyUI/main.py"  # 安装脚本最后才放好它，所以存在就代表装完整了
-BINS = {"photo": PHOTO_BIN, "edit": EDIT_BIN, "video": VIDEO_BIN, "pose_sdxl": COMFY, "pose_sd15": COMFY}
+BINS = {"photo": PHOTO_BIN, "edit": EDIT_BIN, "video": VIDEO_BIN, "pose_sdxl": COMFY, "pose_sd15": COMFY, "outpaint": COMFY}
 SPARE = 10 * GB  # 下载后至少留这么多空间，给系统和虚拟内存用
 
 GROUPS = {
@@ -61,6 +61,7 @@ GROUPS = {
     ],
 }
 GROUPS |= {f"pose_{name}": b["models"] for name, b in pose.BACKENDS.items()}
+GROUPS["outpaint"] = [pose.OUTPAINT_MODEL]
 POSE_SIZES = {(768, 1024), (832, 1216), (1024, 768), (1216, 832), (1024, 1024)}
 PHOTO_SIZES = {(512, 512), (768, 768), (1024, 1024), (768, 1024), (1024, 768), (720, 1280), (1280, 720)}
 IMAGE_SIDES = {768, 1024}  # 图生图保持原图比例，这里只选大小
@@ -108,7 +109,7 @@ def explain(kind, code, log):
     low = log.lower()
     has = lambda *words: any(w in low for w in words)  # noqa: E731
     if code in (-9, 137) or has("insufficient memory", "out of memory", "outofmemory", "metal::malloc", "jetsam"):
-        tip = "换小一点的尺寸" if kind == "photo" else "改用 SD 1.5（快速）" if kind in ("pose", "skeleton") else "把时长改成 1 秒或换成 512x512"
+        tip = "换小一点的尺寸" if kind == "photo" else "改用 SD 1.5（快速）" if kind in ("pose", "skeleton") else "换一张小一点的图" if kind == "outpaint" else "把时长改成 1 秒或换成 512x512"
         return f"内存不够，任务被系统停止了。请关掉浏览器其他标签页和不用的软件，或{tip}，再试一次。"
     if has("no space left"):
         return "硬盘空间不够了。请清理一些空间后再试。"
@@ -249,6 +250,22 @@ class Studio:
         }  # fmt: skip
         return self.add("pose", title, size="x".join(map(str, size)), _task=task)
 
+    def add_outpaint(self, d):
+        image = pick_image(d)
+        if str(d.get("prompt") or d.get("extra") or "").strip():
+            clean_prompt({"prompt": d.get("prompt") or d.get("extra")})
+        try:
+            title, prompt = pose.outpaint_prompt(d)
+        except ValueError as e:
+            raise UserError(str(e)) from None
+        steps = as_int(d.get("steps", 25), "步数", 10, 40)
+        self.require("outpaint")
+        task = {
+            "workflow": "outpaint", "image": str(image), "prompt": prompt, "negative": pose.OUTPAINT_NEGATIVE,
+            "steps": steps, "seed": as_seed(d),
+        }  # fmt: skip
+        return self.add("outpaint", title, size="512x1024", _image=image, _task=task)
+
     def require(self, group):
         if not BINS[group].exists():
             raise UserError("这项功能还没安装好，请重新运行一次安装命令。")
@@ -373,8 +390,10 @@ class Studio:
             origin = original_image(source)
             folder = "uploads" if origin.parent == UPLOADS.resolve() else "outputs"
             meta["origin"] = f"{folder}/{origin.name}"  # 再改这张图时回到最初的原图，避免越改越偏
-            if origin.parent == UPLOADS.resolve():
-                meta["source"] = origin.name  # 删除作品时，一起删掉放进来的原图
+            if source.parent == UPLOADS.resolve():
+                meta["source"] = source.name  # 删除作品时，一起删掉放进来的原图
+            elif source.parent == OUT.resolve():
+                meta["source"] = "outputs/" + source.name
         path.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         self.update(job, status="done", progress=100, stage="完成", file="outputs/" + path.name)
 
@@ -480,6 +499,37 @@ class Studio:
         if self.run_comfy(job, {**task, "outputs": {"save": str(out)}}, on_text):
             meta = {"prompt": job["title"], "text": task["prompt"], "size": job["size"], "steps": task["steps"]}
             self.finish(job, out, {**meta, "seed": task["seed"], "mode": "pose", "backend": task["backend"]})
+
+    def run_outpaint(self, job):
+        task = job["_task"]
+        out = OUT / f"outpaint_{time.strftime('%Y%m%d_%H%M%S')}_{task['seed']}.png"
+        node = None
+
+        def on_text(line):
+            nonlocal node
+            m = re.search(r"%\|.*?(\d+)/(\d+)", line)
+            if line.startswith("@node "):
+                node = line[6:]
+                if node == "decode":
+                    self.update(job, stage="正在解码并保存…", progress=94)
+            elif m and node == "sampler":
+                n, total = int(m[1]), int(m[2])
+                self.update(job, stage=f"正在补画全身：第 {n}/{total} 步", progress=15 + 77 * n // total)
+
+        if self.run_comfy(job, {**task, "outputs": {"save": str(out)}}, on_text):
+            size = job.get("size") or "512x1024"
+            try:
+                from struct import unpack
+                with open(out, "rb") as f:
+                    if f.read(8) == b"\x89PNG\r\n\x1a\n":
+                        f.seek(16)
+                        w, h = unpack(">II", f.read(8))
+                        size = f"{w}x{h}"
+            except (OSError, ValueError):
+                pass
+            meta = {"prompt": job["title"], "text": task["prompt"], "size": size, "steps": task["steps"]}
+            self.finish(job, out, {**meta, "seed": task["seed"], "mode": "outpaint"})
+            self.update(job, size=size)
 
     def run_video(self, job):
         (w, h), secs, seed, image = job["_size"], job["_secs"], job["_seed"], job["_image"]
@@ -650,7 +700,8 @@ def original_image(path):
         meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return path
-    origin = meta.get("origin") or (f"uploads/{meta['source']}" if meta.get("source") else None)
+    src = meta.get("source")
+    origin = meta.get("origin") or (src if src and "/" in str(src) else f"uploads/{src}" if src else None)
     found = safe_file(origin) if origin else None
     return found if found and found.suffix != ".mp4" else path
 
@@ -841,6 +892,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply({"id": S.add_skeleton(d)})
             elif path == "/api/pose":
                 self.reply({"id": S.add_pose(d)})
+            elif path == "/api/outpaint":
+                self.reply({"id": S.add_outpaint(d)})
             elif path == "/api/download":
                 self.reply({"id": S.add_download(d)})
             elif path == "/api/cancel":

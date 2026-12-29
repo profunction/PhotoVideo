@@ -68,6 +68,16 @@ BLOCKED = re.compile(
     re.IGNORECASE,
 )
 
+# 专用修补模型：9 通道 UNet，适合大块空白的扩图。SD 1.5 比 SDXL 修补更省 16GB 统一内存。
+OUTPAINT_MODEL = {
+    "repo": "webui/stable-diffusion-inpainting",
+    "name": "Stable Diffusion 1.5 修补（扩成全身）",
+    "base": "stable-diffusion-v1-5/stable-diffusion-inpainting",
+    "files": ["sd-v1-5-inpainting.safetensors"],
+}
+OUTPAINT_PROMPT = "full body, standing, legs and feet visible, wearing shoes, clothed"
+OUTPAINT_NEGATIVE = "cropped, cut off legs, extra limbs, bad anatomy, nude, nudity, child"
+
 
 def compose(d):
     """把自由描述变成（标题，英文提示词）。描述不能用时抛出 ValueError。"""
@@ -81,14 +91,33 @@ def compose(d):
     return text or "自由生成", ", ".join(x for x in (text, TEMPLATES["common"]) if x)
 
 
+def outpaint_prompt(d):
+    """扩成全身：固定全身提示词，用户描述可选。描述不能用时抛出 ValueError。"""
+    text = " ".join(str(d.get("prompt") or d.get("extra") or "").split())
+    if len(text) > 1000:
+        raise ValueError("描述太长了，请控制在 1000 个字母以内。")
+    if text and NUDE.search(text):
+        raise ValueError("AI Studio 不生成裸露内容，也不会把照片里的人改成没穿衣服。请改一下描述。")
+    if text and re.search(r"[^\x00-\x7f]", text):
+        raise ValueError("这个模型看不懂中文，描述请用英文写，或者留空。")
+    prompt = ", ".join(x for x in (OUTPAINT_PROMPT, text) if x)
+    return text or "扩成全身", prompt
+
+
 def command(root, work, task):
     """写好任务文件，返回要运行的命令。"""
     backend = task.get("backend")
-    dirs = {}
+    dirs = dict(task.get("model_dirs") or {})
+    workflow = task.get("workflow")
     if backend:
         ckpt, control, _ = (m["repo"].replace("/", "--") for m in BACKENDS[backend]["models"])
         dirs = {"checkpoints": ckpt, "controlnet": control}
+        workflow = backend
+    elif workflow == "outpaint":
+        dirs = {"checkpoints": OUTPAINT_MODEL["repo"].replace("/", "--")}
+    else:
+        workflow = workflow or "skeleton"
     path = Path(work) / "task.json"
-    task = {**task, "workflow": backend or "skeleton", "root": str(root), "work": str(work), "model_dirs": dirs}
+    task = {**task, "workflow": workflow, "root": str(root), "work": str(work), "model_dirs": dirs}
     path.write_text(json.dumps(task, ensure_ascii=False), encoding="utf-8")
     return [str(Path(root) / "pose-env/bin/python"), str(HERE / "runner.py"), str(path)]

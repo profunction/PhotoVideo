@@ -18,6 +18,7 @@ import aiohttp
 from PIL import Image
 
 from convert import convert_folder
+from outpaint import composite, prepare
 
 HERE = Path(__file__).resolve().parent
 OOM = 137
@@ -49,10 +50,17 @@ def letterbox(src, dst, size):
     canvas.save(dst)
 
 
-def build(task, uploaded):
+def build(task, uploaded, mask=None):
     g = json.loads((HERE / "workflows" / f"{task['workflow']}.json").read_text(encoding="utf-8"))
     if task["workflow"] == "skeleton":
         g["photo"]["inputs"]["image"] = uploaded
+        return g
+    if task["workflow"] == "outpaint":
+        g["canvas"]["inputs"]["image"] = uploaded
+        g["maskimg"]["inputs"]["image"] = mask
+        g["positive"]["inputs"]["text"] = task["prompt"]
+        g["negative"]["inputs"]["text"] = task["negative"]
+        g["sampler"]["inputs"].update(seed=task["seed"], steps=task["steps"])
         return g
     w, h = task["size"]
     g["skeleton"]["inputs"]["image"] = uploaded
@@ -67,6 +75,15 @@ def build(task, uploaded):
         w, h = (round(x * 0.75 / 8) * 8 for x in (w, h))
     g["latent"]["inputs"].update(width=w, height=h)
     return g
+
+
+async def upload(http, path):
+    with open(path, "rb") as f:
+        form = aiohttp.FormData()
+        form.add_field("image", f, filename="input" + Path(path).suffix)
+        async with http.post("/api/upload/image", data=form) as r:
+            r.raise_for_status()
+            return (await r.json())["name"]
 
 
 async def run(task, proc, url):
@@ -86,15 +103,11 @@ async def run(task, proc, url):
         if device != "mps" and not os.environ.get("AISTUDIO_TEST_ALLOW_CPU"):
             raise SystemExit("GPU_NOT_USED")
 
-        with open(task["image"], "rb") as f:
-            form = aiohttp.FormData()
-            form.add_field("image", f, filename="input" + Path(task["image"]).suffix)
-            async with http.post("/api/upload/image", data=form) as r:
-                r.raise_for_status()
-                uploaded = (await r.json())["name"]
+        uploaded = await upload(http, task["image"])
+        mask = await upload(http, task["mask"]) if task.get("mask") else None
 
         client = uuid.uuid4().hex
-        graph = build(task, uploaded)
+        graph = build(task, uploaded, mask)
         async with http.ws_connect(f"/ws?clientId={client}", max_msg_size=0) as ws:
             async with http.post("/api/prompt", json={"prompt": graph, "client_id": client}) as r:
                 body = await r.json()
@@ -146,7 +159,13 @@ async def follow(ws, http, proc, pid):
 def main():
     task = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     root, work = Path(task["root"]), Path(task["work"])
-    if task["workflow"] != "skeleton":
+    keep = None
+    if task["workflow"] == "outpaint":
+        canvas, mask, keep_path = work / "canvas.png", work / "mask.png", work / "keep.png"
+        info = prepare(task["image"], canvas, mask, keep_path)
+        task["image"], task["mask"], keep = str(canvas), str(mask), (keep_path, info["feather"])
+        task["size"] = list(info["canvas"])
+    elif task["workflow"] != "skeleton":
         boxed = work / "skeleton.png"
         letterbox(task["image"], boxed, tuple(task["size"]))
         task["image"] = str(boxed)
@@ -159,7 +178,8 @@ def main():
     original = root / "models/lllyasviel--Annotators"
     if task["workflow"] == "skeleton":  # 只有提取骨架才用到姿势识别模型
         convert_folder(original, original / "converted")
-    (annotators / "Annotators").symlink_to(original / "converted")
+    if task["workflow"] != "outpaint":
+        (annotators / "Annotators").symlink_to(original / "converted")
     for d in ("input", "output", "temp", "user"):
         (work / d).mkdir()
 
@@ -192,6 +212,9 @@ def main():
         hi for _, hi in Image.open(next(iter(task["outputs"].values()))).convert("RGB").getextrema()
     ) < 30:
         raise SystemExit("NO_PERSON_FOUND")
+    if keep:
+        out = next(iter(task["outputs"].values()))
+        composite(out, keep[0], out, keep[1])
 
 
 if __name__ == "__main__":
