@@ -66,6 +66,8 @@ PHOTO_SIZES = {(512, 512), (768, 768), (1024, 1024), (768, 1024), (1024, 768), (
 IMAGE_SIDES = {768, 1024}  # 图生图保持原图比例，这里只选大小
 # 改动程度 → mflux 的参考强度（越大越像原图）
 STRENGTHS = {"small": 0.6, "medium": 0.4, "large": 0.2}
+# 改图时追加，尽量保住原图里的人和脸
+EDIT_KEEP = "keep the same person, same face, same hairstyle, only change what is described"
 # 改图时可以换画面形状，例如从头像画出全身：形状 → 边长 → 宽高
 SHAPES = {"tall": {768: (576, 1024), 1024: (768, 1360)}, "wide": {768: (1024, 576), 1024: (1360, 768)}}
 EDIT_STEPS = 4  # FLUX.2 Klein 蒸馏版固定 4 步
@@ -193,17 +195,17 @@ class Studio:
     def add_from_image(self, d, prompt):
         edit = d["mode"] == "edit"
         side = as_int(d.get("side", 768), "大小", 512, 1024)
-        if side not in IMAGE_SIDES or d.get("strength", "medium") not in STRENGTHS:
+        if side not in IMAGE_SIDES or d.get("strength", "small") not in STRENGTHS:
             raise UserError("不支持这个选项。")
         shape = d.get("shape", "same") if edit else "same"
         if shape != "same" and shape not in SHAPES:
             raise UserError("不支持这个选项。")
         steps = EDIT_STEPS if edit else as_int(d.get("steps", 9), "步数", 1, 30)
-        image = pick_image(d)
+        image = original_image(pick_image(d))
         self.require("edit" if edit else "photo")
         return self.add(
             "photo", prompt, mode=d["mode"], size="", _side=side, _steps=steps, _seed=as_seed(d), _image=image,
-            _strength=STRENGTHS[d.get("strength", "medium")], _shape=shape,
+            _strength=STRENGTHS[d.get("strength", "small")], _shape=shape,
         )  # fmt: skip
 
     def add_video(self, d):
@@ -367,8 +369,12 @@ class Studio:
         if not path.exists() or path.stat().st_size == 0:
             raise UserError("程序运行完了，但没有生成文件。请查看 ~/AIStudio/logs 里的日志。")
         source = job.get("_image")
-        if source and source.parent == UPLOADS.resolve():
-            meta["source"] = source.name  # 删除作品时，一起删掉放进来的原图
+        if source:
+            origin = original_image(source)
+            folder = "uploads" if origin.parent == UPLOADS.resolve() else "outputs"
+            meta["origin"] = f"{folder}/{origin.name}"  # 再改这张图时回到最初的原图，避免越改越偏
+            if origin.parent == UPLOADS.resolve():
+                meta["source"] = origin.name  # 删除作品时，一起删掉放进来的原图
         path.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         self.update(job, status="done", progress=100, stage="完成", file="outputs/" + path.name)
 
@@ -392,8 +398,9 @@ class Studio:
                 total = steps - max(1, int(steps * job["_strength"]))  # 图生图会跳过前几步
                 if total < 1:
                     raise UserError("步数太少了，请至少填 2 步。")
+            prompt = f"{job['title']}, {EDIT_KEEP}" if mode == "edit" else job["title"]
             cmd += [
-                f"--prompt={job['title']}", "--width", w, "--height", h, "--steps", steps, "--seed", seed,
+                f"--prompt={prompt}", "--width", w, "--height", h, "--steps", steps, "--seed", seed,
                 "--low-ram", "--output", out,
             ]  # fmt: skip
 
@@ -586,7 +593,8 @@ def clean_prompt(d):
         raise UserError("请先写提示词。")
     if len(p) > 2000:
         raise UserError("提示词太长了，请控制在 2000 字以内。")
-    
+    if pose.NUDE.search(p):
+        raise UserError("AI Studio 不生成裸露内容，也不会把照片里的人改成没穿衣服。请改一下描述。")
     return p
 
 
@@ -632,6 +640,19 @@ def pick_image(d):
     if image is None or image.suffix == ".mp4":
         raise UserError("请先选择一张图片。")
     return image
+
+
+def original_image(path):
+    """作品如果是从另一张图改出来的，回到最初那张，避免反复改图后人脸越来越不像。"""
+    if path.parent != OUT.resolve():
+        return path
+    try:
+        meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return path
+    origin = meta.get("origin") or (f"uploads/{meta['source']}" if meta.get("source") else None)
+    found = safe_file(origin) if origin else None
+    return found if found and found.suffix != ".mp4" else path
 
 
 def gallery():

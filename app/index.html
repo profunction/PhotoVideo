@@ -45,9 +45,9 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <div class="row"><label data-for="text">尺寸<select name="size"><option value="512x512">512 × 512（最快）</option><option value="768x768" selected>768 × 768</option><option value="768x1024">768 × 1024 竖</option><option value="1024x768">1024 × 768 横</option><option value="1024x1024">1024 × 1024</option><option value="720x1280">720 × 1280 竖</option><option value="1280x720">1280 × 720 横</option></select></label>
 <label data-for="edit redraw" hidden>大小<select name="side"><option value="768">标准（约 768）</option><option value="1024">较大（约 1024，更慢）</option></select></label>
 <label data-for="edit" hidden>画面形状<select name="shape"><option value="same">和原图一样</option><option value="tall">竖长（适合画全身）</option><option value="wide">横长（适合加背景）</option></select></label>
-<label data-for="redraw" hidden>改动程度<select name="strength"><option value="small">小，很像原图</option><option value="medium" selected>中</option><option value="large">大，只留大致构图</option></select></label>
+<label data-for="redraw" hidden>改动程度<select name="strength"><option value="small" selected>小，很像原图</option><option value="medium">中</option><option value="large">大，只留大致构图</option></select></label>
 <label data-for="text redraw">步数<input name="steps" type="number" min="2" max="30" value="9"></label></div>
-<details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
+<details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label><label class="check"><input type="checkbox" name="reuse_seed">沿用上次的种子</label></details>
 <button class="main">生成照片</button><p class="bad" role="alert"></p></form>
 <form class="card" id="pose" hidden>
 <label>模型<select name="backend"><option value="sdxl">SDXL（人体更准，较慢）</option><option value="sd15">SD 1.5（快速，省内存）</option></select></label>
@@ -56,7 +56,7 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <div>
 <label>尺寸<select name="size"><option value="768x1024">768 × 1024 竖</option><option value="832x1216">832 × 1216 竖</option><option value="1024x768">1024 × 768 横</option><option value="1216x832">1216 × 832 横</option><option value="1024x1024">1024 × 1024 方</option></select></label></div>
 <label>自由描述（请用英文，可留空）<textarea name="extra" maxlength="1000" placeholder="例如：dancing on a rainy street at night, neon lights, film photo"></textarea></label><p class="dim">风格、动作、场景、光线都由你自己写。人物固定是穿着衣服的虚构成年人。</p>
-<details><summary>更多选项</summary><div class="row"><label>步数<input name="steps" type="number" min="10" max="40" value="25"></label><label>姿势强度<input name="strength" type="number" min="0.3" max="1.2" step="0.05" value="0.85"></label></div><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
+<details><summary>更多选项</summary><div class="row"><label>步数<input name="steps" type="number" min="10" max="40" value="25"></label><label>姿势强度<input name="strength" type="number" min="0.3" max="1.2" step="0.05" value="0.85"></label></div><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label><label class="check"><input type="checkbox" name="reuse_seed">沿用上次的种子</label></details>
 <p class="dim">参考图只用来提取骨架，不会用到长相。<span id="device">出图前会先确认 GPU 可用。</span></p>
 <button class="main">③ 生成研习图</button><p class="bad" role="alert"></p></form>
 <form class="card" id="video" hidden>
@@ -65,7 +65,7 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <label>提示词<textarea name="prompt" maxlength="2000" placeholder="描述画面和动作，例如：海浪轻拍沙滩，镜头慢慢向前推进"></textarea></label>
 <div class="row"><label>尺寸（约 480p）<select name="size"><option value="704x448">704 × 448 横</option><option value="448x704">448 × 704 竖</option><option value="512x512">512 × 512 方</option></select></label>
 <label>时长<select name="seconds"><option value="1">1 秒</option><option value="2" selected>2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option></select></label></div>
-<details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label></details>
+<details><summary>更多选项</summary><label>随机种子（留空则每次不同）<input name="seed" type="number" min="0" max="2147483647"></label><label class="check"><input type="checkbox" name="reuse_seed">沿用上次的种子</label></details>
 <p class="dim">低内存模式已开启。16GB 内存建议先试 1–2 秒，并关掉其他软件。</p>
 <button class="main">生成视频</button><p class="bad" role="alert"></p></form>
 </div><div>
@@ -82,7 +82,7 @@ function el(tag,props={},...kids){const e=Object.assign(document.createElement(t
 async function api(path,data){let r;try{r=await fetch(path,data===undefined?{}:{method:"POST",body:JSON.stringify(data)})}catch{throw Error("连不上 AI Studio，请重新打开它。")}
  const j=await r.json();if(!r.ok)throw Error(j.error);return j}
 const fileURL=f=>"/files/"+encodeURI(f);
-let tab="photo",state=null,image=null,skeleton=null,known=new Set,first=true,setupKey="";
+let tab="photo",state=null,image=null,skeleton=null,known=new Set,first=true,setupKey="",lastSeed=null;
 
 function show(t){tab=t;for(const f of["photo","pose","video"])$("#"+f).hidden=f!==t;
  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tab===t));setup()}
@@ -127,10 +127,12 @@ function view(i){const v=$("#view"),vid=i.file.endsWith(".mp4");v.hidden=false;
  const acts=el("div",{className:"acts"},el("button",{textContent:"在访达中显示",onclick(){api("/api/reveal",{file:i.file}).catch(e=>alert(e.message))}}),el("button",{className:"bad",textContent:"删除",async onclick(){
   if(!confirm("永久删除这个作品，以及它用到的原图？删除后无法恢复。"))return;
   try{await api("/api/delete",{file:i.file});v.hidden=true;v.replaceChildren();resetImage();await gallery()}catch(e){alert(e.message)}}}));
- if(!vid)acts.append(el("button",{textContent:"改这张图",onclick(){setMode("photo","edit");setImage(i.file);show("photo");$("#photo").prompt.value="";$("#photo").prompt.focus()}}),el("button",{textContent:"用来做视频",onclick(){setMode("video","image");setImage(i.file);show("video");$("#video").prompt.focus()}}));
+ if(!vid)acts.append(el("button",{textContent:"改这张图",onclick(){setMode("photo","edit");setImage(editSource(i));show("photo");$("#photo").prompt.value="";$("#photo").prompt.focus()}}),el("button",{textContent:"用来做视频",onclick(){setMode("video","image");setImage(i.file);show("video");$("#video").prompt.focus()}}));
  if(i.mode!=="pose")acts.append(el("button",{textContent:"再用这个提示词",onclick(){const f=$(vid?"#video":"#photo");setMode(f.id,vid&&!i.from_image?"text":vid?"image":i.mode||"text");f.prompt.value=i.prompt;if(f.size.querySelector(`[value="${i.size}"]`))f.size.value=i.size;show(f.id)}}));
  v.replaceChildren(m,el("p",{textContent:i.prompt}),el("p",{className:"dim",textContent:`${({edit:"改图 · ",redraw:"重画 · ",pose:"研习 · "})[i.mode]||""}${i.size.replace("x"," × ")} · ${vid?i.seconds+" 秒":i.steps+" 步"} · 种子 ${i.seed}`}),acts)}
+function editSource(i){return i.origin||(i.source?"uploads/"+i.source:i.file)}
 async function gallery(latest){const g=await api("/api/gallery");$("#empty").hidden=g.length>0;
+ if(g.length&&g[0].seed!=null)lastSeed=g[0].seed;
  $("#grid").replaceChildren(...g.map(i=>{const vid=i.file.endsWith(".mp4");
   return el("button",{type:"button",title:i.prompt,onclick(){view(i);$("#view").scrollIntoView({block:"nearest"})}},vid?el("video",{src:fileURL(i.file)+"#t=0.1",muted:true,preload:"metadata"}):el("img",{src:fileURL(i.file),alt:i.prompt,loading:"lazy"}),...(vid?[el("span",{textContent:"视频"})]:[]))}));
  const n=latest&&g.find(i=>i.file===latest);if(n)view(n)}
@@ -150,6 +152,8 @@ $("#extract").onclick=async()=>{const err=$("#pose .bad");err.textContent="";try
 function setSkeleton(f){skeleton=f;$("#skeleton img").src=fileURL(f+"_sdxl.png");$("#skeleton").hidden=false;setup()}
 for(const id of["photo","pose","video"])$("#"+id).onsubmit=async e=>{e.preventDefault();const f=e.target,err=f.querySelector(".bad"),d=Object.fromEntries(new FormData(f));err.textContent="";
  if(id==="pose")d.skeleton=skeleton;else if(d.mode!=="text"){if(!image){err.textContent="请先选择一张图片。";return}d.image=image}
+ if(d.reuse_seed){if(lastSeed==null){err.textContent="还没有可沿用的种子。";return}d.seed=lastSeed;f.seed.value=lastSeed}
+ delete d.reuse_seed;
  try{await api("/api/"+id,d)}catch(x){err.textContent=x.message}};
 $("#quit").onclick=async()=>{const busy=state?.jobs.some(j=>["queued","running"].includes(j.status));
  if(busy&&!confirm("还有任务没完成，退出会取消它。确定退出吗？"))return;await api("/api/quit",{}).catch(()=>{});es.close();$("#off").hidden=false};
