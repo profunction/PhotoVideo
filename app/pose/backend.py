@@ -55,6 +55,22 @@ BACKENDS = {
 }
 
 
+def compose(d):
+    """根据前端传来的参数拼接出标题和完整正向提示词。"""
+    parts = [TEMPLATES.get("common", "")]
+    for key in ("subject", "style"):
+        val = d.get(key)
+        if val and key in TEMPLATES and val in TEMPLATES[key]:
+            parts.append(TEMPLATES[key][val])
+    extra = re.sub(r"\s+", " ", str(d.get("prompt", ""))).strip()
+    if extra:
+        parts.append(extra)
+    full_prompt = ", ".join(p for p in parts if p)
+    if not full_prompt:
+        raise ValueError("请输入或选择画面描述。")
+    title = extra or "姿势研习"
+    return title, full_prompt
+
 
 def command(root, work, task):
     """写好任务文件，返回要运行的命令。"""
