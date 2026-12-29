@@ -324,6 +324,16 @@ class Studio:
                 if self.proc:
                     threading.Thread(target=kill_group, args=(self.proc,), daemon=True).start()
 
+    def clear_finished(self):
+        """从任务列表里去掉已完成、失败和已取消的任务，不删作品文件。"""
+        with self.cv:
+            keep = [j for j in self.jobs if j["status"] not in ("done", "error", "cancelled")]
+            removed = len(self.jobs) - len(keep)
+            if removed:
+                self.jobs = keep
+                self.bump()
+            return removed
+
     # ---------- 执行 ----------
     def worker(self):
         while True:
@@ -899,6 +909,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/cancel":
                 S.cancel(d.get("id"))
                 self.reply({"ok": True})
+            elif path == "/api/clear-jobs":
+                self.reply({"count": S.clear_finished()})
             elif path == "/api/delete":
                 delete_output(d.get("file"))
                 self.reply({"ok": True})

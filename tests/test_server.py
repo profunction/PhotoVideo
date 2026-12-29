@@ -228,6 +228,43 @@ class ServerTest(unittest.TestCase):
         oom = self.call("/api/video", {"prompt": "oom", "size": "704x448"})[1]["id"]
         self.assertIn("内存不够", self.wait(oom, "error")["error"])
 
+    def test_clear_jobs(self):
+        done_id = self.call("/api/photo", {"prompt": "海", "size": "512x512", "steps": 2})[1]["id"]
+        done = self.wait(done_id, "done", "error")
+        self.assertEqual(done["status"], "done", done)
+        out = self.home / done["file"]
+        self.assertTrue(out.exists())
+        err_id = self.call("/api/video", {"prompt": "oom", "size": "704x448"})[1]["id"]
+        self.assertEqual(self.wait(err_id, "error")["status"], "error")
+        (self.home / "lock").unlink(missing_ok=True)
+        slow = self.call("/api/photo", {"prompt": "slow", "size": "768x768"})[1]["id"]
+        cancelled = self.call("/api/photo", {"prompt": "queued-clear", "size": "768x768"})[1]["id"]
+        waiting = self.call("/api/photo", {"prompt": "wait-clear", "size": "768x768"})[1]["id"]
+        self.wait(slow, "running")
+        self.call("/api/cancel", {"id": cancelled})
+        self.wait(cancelled, "cancelled")
+        self.assertEqual(self.job(waiting)["status"], "queued")
+        code, body = self.call("/api/clear-jobs", {})
+        self.assertEqual(code, 200)
+        self.assertGreaterEqual(body["count"], 3)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{PORT}/api/events", timeout=10) as r:
+            jobs = {j["id"]: j for j in json.loads(r.readline()[6:])["jobs"]}
+        self.assertNotIn(done_id, jobs)
+        self.assertNotIn(err_id, jobs)
+        self.assertNotIn(cancelled, jobs)
+        self.assertEqual(jobs[slow]["status"], "running")
+        self.assertEqual(jobs[waiting]["status"], "queued")
+        self.assertTrue(out.exists())
+        self.assertTrue((self.home / done["file"]).with_suffix(".json").exists())
+        self.call("/api/cancel", {"id": waiting})
+        self.call("/api/cancel", {"id": slow})
+        self.wait(slow, "cancelled")
+        self.wait(waiting, "cancelled")
+        (self.home / "lock").unlink(missing_ok=True)
+        self.assertEqual(self.call("/api/clear-jobs", {}, {"Host": "evil.com"})[0], 403)
+        self.assertEqual(self.call("/api/clear-jobs", {})[0], 200)
+
     def test_delete(self):
         up = self.call("/api/upload", b"img", {"X-Filename": "a.jpg"})[1]["file"]
         base = {"prompt": "换成海边", "image": up, "mode": "edit"}

@@ -22,6 +22,7 @@ textarea{min-height:110px;resize:vertical}.row{display:grid;grid-template-column
 details{margin-bottom:14px}summary{cursor:pointer;color:var(--dim);font-size:13px;margin-bottom:8px}
 pre{white-space:pre-wrap;word-break:break-all;font-size:12px;max-height:220px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px;user-select:text}
 .job{border-top:1px solid var(--line);padding:12px 0}.job:first-of-type{border-top:0}.job:last-child{padding-bottom:0}
+#jobs .top{margin-bottom:10px;flex-wrap:wrap}#jobs .top h2{margin:0;min-width:0}#clearJobs{white-space:nowrap;flex:none}
 .top{display:flex;gap:10px;justify-content:space-between;align-items:center}.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 progress{width:100%;height:8px;accent-color:var(--acc);margin:8px 0 2px}
 #skeleton{margin-bottom:14px}#skeleton img{display:block;max-width:100%;max-height:300px;margin:0 auto 8px;border-radius:8px}
@@ -70,7 +71,7 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 <p class="dim">低内存模式已开启。16GB 内存建议先试 1–2 秒，并关掉其他软件。</p>
 <button class="main">生成视频</button><p class="bad" role="alert"></p></form>
 </div><div>
-<section class="card" id="jobs" hidden><h2>任务（一个做完才会开始下一个）</h2><div id="list"></div></section>
+<section class="card" id="jobs" hidden><div class="top"><h2>任务（一个做完才会开始下一个）</h2><button type="button" id="clearJobs" hidden>清除已完成</button></div><div id="list"></div></section>
 <section class="card" id="view" hidden></section>
 <section class="card"><h2>作品</h2><p class="dim" id="empty">还没有作品。生成后会自动保存到“个人文件夹 / AIStudio / outputs”。</p><div id="grid"></div><p style="margin:14px 0 0"><button type="button" id="clear">清空放进来的照片…</button></p></section>
 </div></main>
@@ -115,7 +116,9 @@ async function setup(){if(!state)return;const box=$("#setup"),tabG=tab==="pose"?
 
 function jobs(){const now=Date.now()/1000,list=state.jobs.slice().reverse().filter(j=>["queued","running","cancelling"].includes(j.status)||(j.status==="error"||j.status==="cancelled")&&now-j.ended<3600).slice(0,12);
  list.sort((a,b)=>(b.status==="running")-(a.status==="running"));
- $("#jobs").hidden=!list.length;const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.dataset.id));
+ const finished=state.jobs.some(j=>["done","error","cancelled"].includes(j.status));
+ $("#jobs").hidden=!list.length&&!finished;$("#clearJobs").hidden=!finished;$("#clearJobs").disabled=!finished;
+ const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.dataset.id));
  $("#list").replaceChildren(...list.map(j=>{const live=["running","cancelling"].includes(j.status),d=el("div",{className:"job"});
   const top=el("div",{className:"top"},el("span",{className:"name",textContent:({photo:"照片：",video:"视频：",pose:"研习：",outpaint:"扩成全身：",download:"",skeleton:""})[j.kind]+j.title,title:j.title}));
   if(j.status==="running"||j.status==="queued")top.append(el("button",{textContent:"取消",onclick(){this.disabled=true;api("/api/cancel",{id:j.id}).catch(e=>alert(e.message))}}));
@@ -150,6 +153,7 @@ async function extendBody(file,prompt){if(!file){alert("请先选择一张图片
  try{await api("/api/outpaint",{image:file,prompt:prompt||""})}catch(e){alert(e.message)}}
 for(const id of["photo","video"])$("#"+id).mode.onchange=e=>setMode(id,e.target.value);
 function resetImage(){image=skeleton=null;$("#skeleton").hidden=true;document.querySelectorAll(".pick img").forEach(t=>{t.hidden=true;t.removeAttribute("src")});setup()}
+$("#clearJobs").onclick=async()=>{try{await api("/api/clear-jobs",{})}catch(e){alert(e.message)}};
 $("#clear").onclick=async()=>{if(!confirm("永久删除所有放进来的照片？作品会保留。删除后无法恢复。"))return;try{const r=await api("/api/clear-uploads",{});resetImage();alert(`已删除 ${r.count} 个文件。`)}catch(e){alert(e.message)}};
 function setImage(f){image=f;skeleton=null;$("#skeleton").hidden=true;setup();const v=$("#video");document.querySelectorAll(".pick img").forEach((t,n)=>{t.hidden=false;
  if(!n)t.onload=()=>{const r=t.naturalWidth/t.naturalHeight;v.size.value=r>1.2?"704x448":r<.83?"448x704":"512x512"};t.src=fileURL(f)})}
