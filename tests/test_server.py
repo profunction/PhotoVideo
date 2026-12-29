@@ -68,7 +68,7 @@ class ServerTest(unittest.TestCase):
             p.chmod(0o755)
         # 图片缩放需要 Pillow，这里用替身，只验证参数怎么传
         py = cls.home / "photo-env/mflux/bin/python"
-        py.write_text('#!/bin/sh\ncp "$2" "$3" && echo 896x656\n')
+        py.write_text('#!/bin/sh\necho "$2" > "$AISTUDIO_HOME/prepare-src"\ncp "$2" "$3" && echo 896x656\n')
         py.chmod(0o755)
         py = cls.home / "pose-env/bin/python"
         py.parent.mkdir(parents=True)
@@ -157,12 +157,19 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(args[0].endswith("flux2-edit"))
         self.assertEqual((args[args.index("--width") + 1], args[args.index("--steps") + 1]), ("896", "4"))
         self.assertIn("--image-paths", args)
+        prompt = next(x for x in args if x.startswith("--prompt="))
+        self.assertIn("换成海边", prompt)
+        self.assertIn("keep the same person, same face, same hairstyle, only change what is described", prompt)
         i = self.call("/api/photo", {**base, "mode": "edit", "shape": "tall"})[1]["id"]
         self.assertEqual(self.wait(i, "done", "error")["size"], "576x1024")
         self.assertEqual(self.call("/api/photo", {**base, "mode": "edit", "shape": "x"})[0], 400)
         i = self.call("/api/photo", {**base, "mode": "redraw", "strength": "small"})[1]["id"]
         job = self.wait(i, "done", "error")
         self.assertEqual((job["status"], job["size"]), ("done", "896x656"))
+        args = (self.home / "args").read_text().split("\n")
+        self.assertEqual(args[args.index("--image") + 2], "0.6")
+        i = self.call("/api/photo", {**base, "mode": "redraw"})[1]["id"]
+        self.assertEqual(self.wait(i, "done", "error")["status"], "done")
         args = (self.home / "args").read_text().split("\n")
         self.assertEqual(args[args.index("--image") + 2], "0.6")
         self.assertEqual([p for p in (self.home / "uploads").iterdir() if p.name.startswith(".")], [])
@@ -237,13 +244,39 @@ class ServerTest(unittest.TestCase):
         self.assertFalse((self.home / up).exists())
 
     def test_no_nudity(self):
-        for p in ("帮我改成她没有穿衣服的样子", "脱掉她的衣服", "全裸", "make her naked", "remove her clothes"):
-            for path in ("/api/photo", "/api/video"):
-                self.assertEqual(self.call(path, {"prompt": p, "size": "768x768"})[0], 400, p)
-        for p in ("把衣服换成红色", "穿着衬衫的人在海边", "a person wearing winter clothes", "脱下帽子", "裸眼3D广告牌"):
+        self.assertTrue(hasattr(pose, "NUDE"))
+        up = self.call("/api/upload", b"img", {"X-Filename": "a.jpg"})[1]["file"]
+        for p in ("帮我改成她没有穿衣服的样子", "脱掉她的衣服", "全裸", "make her naked", "remove her clothes", "undress"):
+            self.assertEqual(self.call("/api/photo", {"prompt": p, "size": "768x768"})[0], 400, p)
+            self.assertEqual(self.call("/api/video", {"prompt": p, "size": "704x448"})[0], 400, p)
+            self.assertEqual(self.call("/api/photo", {"prompt": p, "mode": "edit", "image": up})[0], 400, p)
+            self.assertEqual(self.call("/api/photo", {"prompt": p, "mode": "redraw", "image": up})[0], 400, p)
+        for p in ("把衣服换成红色", "穿着衬衫的人在海边", "a person wearing winter clothes", "脱下帽子", "裸眼3D广告牌", "清晨的山谷，薄雾，写实风景"):
             self.assertIsNone(pose.NUDE.search(p), p)
+        i = self.call("/api/photo", {"prompt": "清晨的山谷，薄雾，写实风景", "size": "768x768"})[1]["id"]
+        self.assertEqual(self.wait(i, "done", "error")["status"], "done")
         self.assertTrue(pose.NUDE.search("remove her clothes"))
         self.assertTrue(pose.NUDE.search("脱掉她的衣服"))
+
+    def test_edit_uses_original_source(self):
+        up = self.call("/api/upload", b"img", {"X-Filename": "face.jpg"})[1]["file"]
+        first = self.wait(self.call("/api/photo", {"prompt": "换成海边", "image": up, "mode": "edit", "seed": 11})[1]["id"], "done", "error")
+        self.assertEqual(first["status"], "done", first)
+        item = next(g for g in self.call("/api/gallery")[1] if g["file"] == first["file"])
+        self.assertEqual(item["origin"], up)
+        second = self.wait(self.call("/api/photo", {"prompt": "换成公园", "image": first["file"], "mode": "edit", "seed": 12})[1]["id"], "done", "error")
+        self.assertEqual(second["status"], "done", second)
+        self.assertEqual((self.home / "prepare-src").read_text().strip(), str(self.home / up))
+        again = next(g for g in self.call("/api/gallery")[1] if g["file"] == second["file"])
+        self.assertEqual(again["origin"], up)
+        text = self.wait(self.call("/api/photo", {"prompt": "山", "size": "512x512", "seed": 13})[1]["id"], "done", "error")
+        edited = self.wait(self.call("/api/photo", {"prompt": "加一顶帽子", "image": text["file"], "mode": "edit", "seed": 14})[1]["id"], "done", "error")
+        self.assertEqual(edited["status"], "done", edited)
+        derived = next(g for g in self.call("/api/gallery")[1] if g["file"] == edited["file"])
+        self.assertEqual(derived["origin"], text["file"])
+        third = self.wait(self.call("/api/photo", {"prompt": "换成夜景", "image": edited["file"], "mode": "edit", "seed": 15})[1]["id"], "done", "error")
+        self.assertEqual(third["status"], "done", third)
+        self.assertEqual((self.home / "prepare-src").read_text().strip(), str(self.home / text["file"]))
 
     def test_outpaint(self):
         self.assertEqual(self.call("/api/outpaint", {})[0], 400)
