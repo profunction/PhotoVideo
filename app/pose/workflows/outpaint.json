@@ -1,0 +1,148 @@
+{
+ "canvas": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "铺好的画布（上半是原图）"
+  }
+ },
+ "maskimg": {
+  "class_type": "LoadImage",
+  "inputs": {
+   "image": ""
+  },
+  "_meta": {
+   "title": "遮罩图（白=要补的下半身）"
+  }
+ },
+ "mask": {
+  "class_type": "ImageToMask",
+  "inputs": {
+   "image": [
+    "maskimg",
+    0
+   ],
+   "channel": "red"
+  },
+  "_meta": {
+   "title": "遮罩"
+  }
+ },
+ "model": {
+  "class_type": "CheckpointLoaderSimple",
+  "inputs": {
+   "ckpt_name": "sd-v1-5-inpainting.safetensors"
+  },
+  "_meta": {
+   "title": "SD 1.5 修补模型"
+  }
+ },
+ "positive": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "model",
+    1
+   ],
+   "text": ""
+  },
+  "_meta": {
+   "title": "描述"
+  }
+ },
+ "negative": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "clip": [
+    "model",
+    1
+   ],
+   "text": ""
+  },
+  "_meta": {
+   "title": "负面提示词"
+  }
+ },
+ "latent": {
+  "class_type": "VAEEncodeForInpaint",
+  "inputs": {
+   "pixels": [
+    "canvas",
+    0
+   ],
+   "vae": [
+    "model",
+    2
+   ],
+   "mask": [
+    "mask",
+    0
+   ],
+   "grow_mask_by": 8
+  },
+  "_meta": {
+   "title": "按遮罩编码"
+  }
+ },
+ "sampler": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "model",
+    0
+   ],
+   "positive": [
+    "positive",
+    0
+   ],
+   "negative": [
+    "negative",
+    0
+   ],
+   "latent_image": [
+    "latent",
+    0
+   ],
+   "seed": 0,
+   "steps": 25,
+   "cfg": 7.0,
+   "sampler_name": "dpmpp_2m",
+   "scheduler": "karras",
+   "denoise": 1.0
+  },
+  "_meta": {
+   "title": "补画下半身"
+  }
+ },
+ "decode": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "sampler",
+    0
+   ],
+   "vae": [
+    "model",
+    2
+   ]
+  },
+  "_meta": {
+   "title": "解码"
+  }
+ },
+ "save": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "images": [
+    "decode",
+    0
+   ],
+   "filename_prefix": "outpaint"
+  },
+  "_meta": {
+   "title": "保存"
+  }
+ }
+}
