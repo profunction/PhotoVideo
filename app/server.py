@@ -260,10 +260,7 @@ class Studio:
             raise UserError(str(e)) from None
         steps = as_int(d.get("steps", 25), "步数", 10, 40)
         self.require("outpaint")
-        task = {
-            "workflow": "outpaint", "image": str(image), "prompt": prompt, "negative": pose.OUTPAINT_NEGATIVE,
-            "steps": steps, "seed": as_seed(d),
-        }  # fmt: skip
+        
         return self.add("outpaint", title, size="512x1024", _image=image, _task=task)
 
     def require(self, group):
