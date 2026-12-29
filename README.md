@@ -47,6 +47,10 @@ curl -fsSL https://raw.githubusercontent.com/profunction/PhotoVideo/claude/intel
 - “应用程序”里的 AI Studio
 - 个人文件夹里的 `AIStudio` 文件夹（程序、模型、作品和日志都在里面）
 
+## 姿势参考图
+
+单独的 ComfyUI 工作流，见 [comfyui/README.md](comfyui/README.md)。
+
 ## 开发
 
 ```bash
