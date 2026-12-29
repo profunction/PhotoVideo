@@ -1,6 +1,6 @@
 #!/bin/bash
 # AI Studio 安装 / 更新脚本。不需要管理员密码，不下载模型，不删除任何文件。
-set -euo pipefail
+set -Eeuo pipefail  # -E：函数里出错也会显示下面的提示
 
 REF="${AISTUDIO_REF:-claude/intelligent-cannon-wrmukt}"
 MFLUX_VERSION="0.25.0"
@@ -58,7 +58,7 @@ main() {
   [ -x "$H/app-env/bin/python" ] || uv venv --quiet --python 3.12 "$H/app-env"
   uv pip install --quiet --python "$H/app-env/bin/python" imageio-ffmpeg==0.8.2
   ln -sf "$("$H/app-env/bin/python" -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" "$H/bin/ffmpeg"
-  "$H/bin/ffmpeg" -version | head -1
+  "$H/bin/ffmpeg" -version | sed -n 1p
 
   say "4/6 安装照片功能（mflux ${MFLUX_VERSION}，独立环境）"
   uv tool install --python 3.12 --force "mflux==$MFLUX_VERSION"
