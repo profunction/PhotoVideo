@@ -368,6 +368,9 @@ class Studio:
     def finish(self, job, path, meta):
         if not path.exists() or path.stat().st_size == 0:
             raise UserError("程序运行完了，但没有生成文件。请查看 ~/AIStudio/logs 里的日志。")
+        source = job.get("_image")
+        if source and source.parent == UPLOADS.resolve():
+            meta["source"] = source.name  # 删除作品时，一起删掉放进来的原图
         path.with_suffix(".json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
         self.update(job, status="done", progress=100, stage="完成", file="outputs/" + path.name)
 
@@ -585,6 +588,8 @@ def clean_prompt(d):
         raise UserError("请先写提示词。")
     if len(p) > 2000:
         raise UserError("提示词太长了，请控制在 2000 字以内。")
+    if pose.NUDE.search(p):
+        raise UserError("AI Studio 不生成裸露内容，也不会把照片里的人改成没穿衣服。请改一下描述。")
     return p
 
 
@@ -642,6 +647,31 @@ def gallery():
                 continue  # 没有说明文件 = 取消或失败留下的半成品
             items.append({"file": "outputs/" + p.name, "time": p.stat().st_mtime, **meta})
     return sorted(items, key=lambda i: -i["time"])[:200]
+
+
+def delete_output(rel):
+    """永久删除一个作品，以及不再被其他作品用到的原图。"""
+    f = safe_file(rel)
+    if not f or f.parent != OUT.resolve():
+        raise UserError("找不到这个文件。")
+    if S.busy():
+        raise UserError("正在处理任务，请等它完成或取消后再删除。")
+    source = next((i.get("source") for i in gallery() if i["file"] == "outputs/" + f.name), None)
+    f.unlink()
+    f.with_suffix(".json").unlink(missing_ok=True)
+    original = safe_file("uploads/" + source) if source else None
+    if original and all(i.get("source") != source for i in gallery()):
+        original.unlink()
+
+
+def clear_uploads():
+    """永久删除所有放进来的照片和提取出的骨架，不动作品。"""
+    if S.busy():
+        raise UserError("正在处理任务，请等它完成或取消后再删除。")
+    files = [p for p in UPLOADS.iterdir() if p.is_file()]
+    for p in files:
+        p.unlink()
+    return len(files)
 
 
 def save_upload(body, name):
@@ -801,6 +831,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/cancel":
                 S.cancel(d.get("id"))
                 self.reply({"ok": True})
+            elif path == "/api/delete":
+                delete_output(d.get("file"))
+                self.reply({"ok": True})
+            elif path == "/api/clear-uploads":
+                self.reply({"count": clear_uploads()})
             elif path == "/api/reveal":
                 f = safe_file(d.get("file"))
                 if not f:

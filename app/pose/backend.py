@@ -54,6 +54,14 @@ BACKENDS = {
         ],
     },
 }
+# 照片、改图和视频共用：不生成裸露内容，也不把照片里的人改成裸露
+NUDE = re.compile(
+    r"裸(?!眼|色|机)|(没有?|不|无|未)穿(着|上)?(任何)?(衣|内衣|裤|裙)|不要(穿)?衣服|脱(光|衣|去衣|掉.{0,4}(衣|裤|裙))|去(掉|除).{0,4}衣服|"
+    r"一丝不挂|光着身|露(点|乳|胸|下体)|色情|情色|做爱|性交|乳头|阴(部|道|茎)|生殖器|"
+    r"\b(nud(e|es|ity)|naked|nsfw|topless|bottomless|undress\w*|unclothed|porn\w*|erotic\w*|genital\w*|nipples?)\b|"
+    r"\b(no|without|remove\s+(her|his|the|their|all)?)\s*(any\s+)?cloth(es|ing)\b",
+    re.IGNORECASE,
+)
 # 这个功能只画穿着衣服的虚构成年人物
 BLOCKED = re.compile(
     r"\b(nud\w*|naked|nsfw|topless|undress\w*|unclothed|porn\w*|erotic\w*|sex\w*|genital\w*|nipples?|"

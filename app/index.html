@@ -71,7 +71,7 @@ label.check>input{width:auto;margin:3px 0 0;flex:none}.check{display:flex;gap:8p
 </div><div>
 <section class="card" id="jobs" hidden><h2>任务（一个做完才会开始下一个）</h2><div id="list"></div></section>
 <section class="card" id="view" hidden></section>
-<section class="card"><h2>作品</h2><p class="dim" id="empty">还没有作品。生成后会自动保存到“个人文件夹 / AIStudio / outputs”。</p><div id="grid"></div></section>
+<section class="card"><h2>作品</h2><p class="dim" id="empty">还没有作品。生成后会自动保存到“个人文件夹 / AIStudio / outputs”。</p><div id="grid"></div><p style="margin:14px 0 0"><button type="button" id="clear">清空放进来的照片…</button></p></section>
 </div></main>
 <input type="file" id="file" accept=".png,.jpg,.jpeg,.webp,.heic,.heif" hidden>
 <div id="off" hidden><div><h2>AI Studio 已停止</h2><p class="dim">可以关闭这个网页。要再次使用，请双击“应用程序”里的 AI Studio。</p></div></div>
@@ -124,7 +124,9 @@ setInterval(tick,1000);
 
 function view(i){const v=$("#view"),vid=i.file.endsWith(".mp4");v.hidden=false;
  const m=vid?el("video",{src:fileURL(i.file),controls:true,loop:true,autoplay:true,muted:true,playsInline:true}):el("img",{src:fileURL(i.file),alt:i.prompt});
- const acts=el("div",{className:"acts"},el("button",{textContent:"在访达中显示",onclick(){api("/api/reveal",{file:i.file}).catch(e=>alert(e.message))}}));
+ const acts=el("div",{className:"acts"},el("button",{textContent:"在访达中显示",onclick(){api("/api/reveal",{file:i.file}).catch(e=>alert(e.message))}}),el("button",{className:"bad",textContent:"删除",async onclick(){
+  if(!confirm("永久删除这个作品，以及它用到的原图？删除后无法恢复。"))return;
+  try{await api("/api/delete",{file:i.file});v.hidden=true;v.replaceChildren();resetImage();await gallery()}catch(e){alert(e.message)}}}));
  if(!vid)acts.append(el("button",{textContent:"改这张图",onclick(){setMode("photo","edit");setImage(i.file);show("photo");$("#photo").prompt.value="";$("#photo").prompt.focus()}}),el("button",{textContent:"用来做视频",onclick(){setMode("video","image");setImage(i.file);show("video");$("#video").prompt.focus()}}));
  if(i.mode!=="pose")acts.append(el("button",{textContent:"再用这个提示词",onclick(){const f=$(vid?"#video":"#photo");setMode(f.id,vid&&!i.from_image?"text":vid?"image":i.mode||"text");f.prompt.value=i.prompt;if(f.size.querySelector(`[value="${i.size}"]`))f.size.value=i.size;show(f.id)}}));
  v.replaceChildren(m,el("p",{textContent:i.prompt}),el("p",{className:"dim",textContent:`${({edit:"改图 · ",redraw:"重画 · ",pose:"研习 · "})[i.mode]||""}${i.size.replace("x"," × ")} · ${vid?i.seconds+" 秒":i.steps+" 步"} · 种子 ${i.seed}`}),acts)}
@@ -136,6 +138,8 @@ async function gallery(latest){const g=await api("/api/gallery");$("#empty").hid
 const HINT={text:"例如：清晨的海边小镇，薄雾，柔和阳光，写实摄影",edit:"直接说要改什么，例如：把背景换成海边日落，人物保持不变",redraw:"描述想要的样子，例如：同样的场景，水彩画风格，暖色调"};
 function setMode(id,m){const f=$("#"+id);f.mode.value=m;f.querySelectorAll("[data-for]").forEach(e=>e.hidden=!e.dataset.for.split(" ").includes(m));if(id==="photo")f.prompt.placeholder=HINT[m];setup()}
 for(const id of["photo","video"])$("#"+id).mode.onchange=e=>setMode(id,e.target.value);
+function resetImage(){image=skeleton=null;$("#skeleton").hidden=true;document.querySelectorAll(".pick img").forEach(t=>{t.hidden=true;t.removeAttribute("src")});setup()}
+$("#clear").onclick=async()=>{if(!confirm("永久删除所有放进来的照片？作品会保留。删除后无法恢复。"))return;try{const r=await api("/api/clear-uploads",{});resetImage();alert(`已删除 ${r.count} 个文件。`)}catch(e){alert(e.message)}};
 function setImage(f){image=f;skeleton=null;$("#skeleton").hidden=true;setup();const v=$("#video");document.querySelectorAll(".pick img").forEach((t,n)=>{t.hidden=false;
  if(!n)t.onload=()=>{const r=t.naturalWidth/t.naturalHeight;v.size.value=r>1.2?"704x448":r<.83?"448x704":"512x512"};t.src=fileURL(f)})}
 document.querySelectorAll(".pick button:not(#extract)").forEach(b=>b.onclick=()=>$("#file").click());

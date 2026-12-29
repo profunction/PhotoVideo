@@ -213,6 +213,28 @@ class ServerTest(unittest.TestCase):
         oom = self.call("/api/video", {"prompt": "oom", "size": "704x448"})[1]["id"]
         self.assertIn("内存不够", self.wait(oom, "error")["error"])
 
+    def test_delete(self):
+        up = self.call("/api/upload", b"img", {"X-Filename": "a.jpg"})[1]["file"]
+        base = {"prompt": "换成海边", "image": up, "mode": "edit"}
+        files = [self.wait(self.call("/api/photo", {**base, "seed": s})[1]["id"], "done", "error")["file"] for s in (1, 2)]
+        for bad in ("../server.pid", up, "outputs/none.png", None):
+            self.assertEqual(self.call("/api/delete", {"file": bad})[0], 400, bad)
+        self.assertEqual(self.call("/api/delete", {"file": files[0]})[0], 200)
+        self.assertFalse((self.home / files[0]).exists() or (self.home / files[0]).with_suffix(".json").exists())
+        self.assertTrue((self.home / up).exists())  # 另一个作品还在用
+        self.assertEqual(self.call("/api/delete", {"file": files[1]})[0], 200)
+        self.assertFalse((self.home / up).exists())
+        up = self.call("/api/upload", b"img", {"X-Filename": "a.jpg"})[1]["file"]
+        self.assertGreaterEqual(self.call("/api/clear-uploads", {})[1]["count"], 1)
+        self.assertFalse((self.home / up).exists())
+
+    def test_no_nudity(self):
+        for p in ("帮我改成她没有穿衣服的样子", "脱掉她的衣服", "全裸", "make her naked", "remove her clothes"):
+            for path in ("/api/photo", "/api/video"):
+                self.assertEqual(self.call(path, {"prompt": p, "size": "768x768"})[0], 400, p)
+        for p in ("把衣服换成红色", "穿着衬衫的人在海边", "a person wearing winter clothes", "脱下帽子", "裸眼3D广告牌"):
+            self.assertIsNone(pose.NUDE.search(p), p)
+
     def test_rejects_bad_input(self):
         for path, d in [
             ("/api/photo", {"prompt": " ", "size": "768x768"}),
