@@ -50,6 +50,8 @@ curl -fsSL https://raw.githubusercontent.com/profunction/PhotoVideo/claude/intel
 - “应用程序”里的 AI Studio
 - 个人文件夹里的 `AIStudio` 文件夹（程序、模型、作品和日志都在里面）
 
+怎么写描述，见 [docs/prompt-guide.md](docs/prompt-guide.md)。
+
 ## 姿势研习
 
 参考图只用来提取骨架（脸部识别关闭）。出图时程序只拿到骨架图，拿不到参考照片，所以画出来的是全新的虚构人物。
