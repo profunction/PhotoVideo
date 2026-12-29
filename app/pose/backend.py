@@ -11,10 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATES = json.loads((HERE / "templates.json").read_text(encoding="utf-8"))
 
-NUDE = re.compile(
-    r"\b(nude|nudity|naked|nsfw|topless|nipples|genitals|penis|vagina|boobs|breasts|pussy|dick|cock|sex|porn|erotic|explicit)\b",
-    re.I,
-)
+
 
 ANNOTATORS = {
     "repo": "lllyasviel/Annotators",
