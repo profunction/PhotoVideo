@@ -63,6 +63,7 @@ main() {
   say "4/6 安装照片功能（mflux ${MFLUX_VERSION}，独立环境）"
   uv tool install --python 3.12 --force "mflux==$MFLUX_VERSION"
   "$H/photo-env/mflux/bin/mflux-generate-z-image-turbo" --help >/dev/null
+  "$H/photo-env/mflux/bin/mflux-generate-flux2-edit" --help >/dev/null
   echo "照片程序正常。"
 
   say "5/6 安装视频功能（ltx-2-mlx，独立环境）"

@@ -30,7 +30,9 @@ try:
     if 'generate' in a:
         print('[Encoding prompt] ...', file=sys.stderr); bar(8); bar(3); out = a[a.index('-o') + 1]
     else:
-        bar(int(a[a.index('--steps') + 1])); out = a[a.index('--output') + 1]
+        n = int(a[a.index('--steps') + 1])
+        if '--image' in a: n -= max(1, int(n * float(a[a.index('--image') + 2])))
+        bar(n); out = a[a.index('--output') + 1]
     open(out, 'wb').write(b'0123456789')
 finally:
     if os.path.exists(lock): os.unlink(lock)
@@ -42,12 +44,16 @@ class ServerTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.home = Path(cls.tmp.name)
-        for rel in ("photo-env/mflux/bin/mflux-generate-z-image-turbo", "video/.venv/bin/ltx-2-mlx"):
+        for rel in ("photo-env/mflux/bin/mflux-generate-z-image-turbo", "photo-env/mflux/bin/mflux-generate-flux2-edit", "video/.venv/bin/ltx-2-mlx"):
             p = cls.home / rel
-            p.parent.mkdir(parents=True)
+            p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(STUB)
             p.chmod(0o755)
-        for m in ("filipstrand--Z-Image-Turbo-mflux-4bit", "dgrauet--ltx-2.3-mlx-q4", "mlx-community--gemma-3-12b-it-4bit"):
+        # 图片缩放需要 Pillow，这里用替身，只验证参数怎么传
+        py = cls.home / "photo-env/mflux/bin/python"
+        py.write_text('#!/bin/sh\ncp "$2" "$3" && echo 896x656\n')
+        py.chmod(0o755)
+        for m in ("mflux-community--flux2-klein-4b-mflux-q4", "filipstrand--Z-Image-Turbo-mflux-4bit", "dgrauet--ltx-2.3-mlx-q4", "mlx-community--gemma-3-12b-it-4bit"):
             (cls.home / "models" / m).mkdir(parents=True)
             (cls.home / "models" / m / ".aistudio-complete").touch()
         env = {**os.environ, "AISTUDIO_HOME": str(cls.home), "AISTUDIO_PORT": str(PORT)}
@@ -110,6 +116,23 @@ class ServerTest(unittest.TestCase):
         for flag in ("--low-ram", "--distilled", "--image", "OFFLINE=1"):
             self.assertIn(flag, args)
         self.assertEqual(args[args.index("-f") + 1], "25")
+
+    def test_image_to_image(self):
+        _, up = self.call("/api/upload", b"img", {"X-Filename": "a.jpg"})
+        base = {"prompt": "换成海边", "image": up["file"]}
+        i = self.call("/api/photo", {**base, "mode": "edit"})[1]["id"]
+        self.assertEqual(self.wait(i, "done", "error")["status"], "done")
+        args = (self.home / "args").read_text().split("\n")
+        self.assertTrue(args[0].endswith("flux2-edit"))
+        self.assertEqual((args[args.index("--width") + 1], args[args.index("--steps") + 1]), ("896", "4"))
+        self.assertIn("--image-paths", args)
+        i = self.call("/api/photo", {**base, "mode": "redraw", "strength": "small"})[1]["id"]
+        job = self.wait(i, "done", "error")
+        self.assertEqual((job["status"], job["size"]), ("done", "896x656"))
+        args = (self.home / "args").read_text().split("\n")
+        self.assertEqual(args[args.index("--image") + 2], "0.6")
+        self.assertEqual([p for p in (self.home / "uploads").iterdir() if p.name.startswith(".")], [])
+        self.assertEqual(self.call("/api/photo", {"prompt": "a", "mode": "edit"})[0], 400)
 
     def test_cancel_and_oom(self):
         slow = self.call("/api/photo", {"prompt": "slow", "size": "768x768"})[1]["id"]

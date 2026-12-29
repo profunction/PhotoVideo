@@ -1,10 +1,11 @@
 # AI Studio
 
-在自己的 Mac 上生成照片和视频的中文 App。一个 App 连接两个模型，一次只运行一个任务，做完再做下一个。
+在自己的 Mac 上生成照片和视频的中文 App。文字生图、图片生图、文字生视频、图片生视频都在一个 App 里，一次只运行一个任务，做完再做下一个。
 
 | 页面 | 程序 | 模型 |
 |---|---|---|
 | 照片 | [mflux](https://github.com/filipstrand/mflux) 0.25.0 | Z-Image Turbo，4-bit |
+| 照片（改图） | 同上 | FLUX.2 Klein 4B，4-bit |
 | 视频 | [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx) 0.19.1 | LTX-2.3 int4，另需 Gemma 3 12B 4-bit 理解提示词 |
 
 需要：Apple 芯片、macOS 14 以上、16GB 内存。
@@ -27,7 +28,8 @@ curl -fsSL https://raw.githubusercontent.com/profunction/PhotoVideo/claude/intel
 1. 双击“应用程序”里的 **AI Studio**，浏览器会打开界面。
 2. 第一次使用时，界面会列出模型的实际大小和许可证。勾选同意后才下载；中断后可以接着下。
 3. **先在“照片”页生成一张 768×768 的图。** 成功后再去“视频”页下载模型，试一段 2 秒的视频。
-4. 作品保存在 `~/AIStudio/outputs`。
+4. 图片生图片：在“照片”页把“方式”改成“按要求改图”（需另外下载改图模型）或“照着图片重画”（用照片模型，不用再下载）。
+5. 作品保存在 `~/AIStudio/outputs`。
 
 退出：点界面右上角“退出”，或在程序坞的 AI Studio 图标上点右键选“退出”，后台程序会一起停止。
 只关掉网页的话，没有任务时约 3 分钟后自动退出；有任务时会先做完。

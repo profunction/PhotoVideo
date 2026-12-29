@@ -26,8 +26,10 @@ APP = Path(__file__).resolve().parent
 OUT, UPLOADS, MODELS, LOGS = ROOT / "outputs", ROOT / "uploads", ROOT / "models", ROOT / "logs"
 PHOTO_PY = ROOT / "photo-env/mflux/bin/python"
 PHOTO_BIN = ROOT / "photo-env/mflux/bin/mflux-generate-z-image-turbo"
+EDIT_BIN = ROOT / "photo-env/mflux/bin/mflux-generate-flux2-edit"
 VIDEO_BIN = ROOT / "video/.venv/bin/ltx-2-mlx"
 GB = 10**9
+BINS = {"photo": PHOTO_BIN, "edit": EDIT_BIN, "video": VIDEO_BIN}
 SPARE = 10 * GB  # 下载后至少留这么多空间，给系统和虚拟内存用
 
 GROUPS = {
@@ -36,6 +38,13 @@ GROUPS = {
             "repo": "filipstrand/Z-Image-Turbo-mflux-4bit",
             "name": "Z-Image Turbo（4-bit）",
             "base": "Tongyi-MAI/Z-Image-Turbo",
+        }
+    ],
+    "edit": [
+        {
+            "repo": "mflux-community/flux2-klein-4b-mflux-q4",
+            "name": "FLUX.2 Klein 4B（4-bit，用来改图）",
+            "base": "black-forest-labs/FLUX.2-klein-4B",
         }
     ],
     "video": [
@@ -48,6 +57,10 @@ GROUPS = {
     ],
 }
 PHOTO_SIZES = {(512, 512), (768, 768), (1024, 1024), (768, 1024), (1024, 768), (720, 1280), (1280, 720)}
+IMAGE_SIDES = {768, 1024}  # 图生图保持原图比例，这里只选大小
+# 改动程度 → mflux 的参考强度（越大越像原图）
+STRENGTHS = {"small": 0.6, "medium": 0.4, "large": 0.2}
+EDIT_STEPS = 4  # FLUX.2 Klein 蒸馏版固定 4 步
 # 两阶段流程会把宽高对齐到 64 的倍数，所以“480p”实际是 704x448。
 VIDEO_SIZES = {(704, 448), (448, 704), (512, 512)}
 VIDEO_FRAMES = {1: 25, 2: 49, 3: 73, 4: 97, 5: 121}  # 必须是 8k+1
@@ -130,7 +143,7 @@ class Studio:
             jobs = [{k: v for k, v in j.items() if not k.startswith("_")} for j in self.jobs[-30:]]
         return {
             "ready": {g: ready(g) for g in GROUPS},
-            "installed": {"photo": PHOTO_BIN.exists(), "video": VIDEO_BIN.exists()},
+            "installed": {g: b.exists() for g, b in BINS.items()},
             "free": shutil.disk_usage(ROOT).free,
             "jobs": jobs,
         }
@@ -156,27 +169,38 @@ class Studio:
 
     def add_photo(self, d):
         prompt = clean_prompt(d)
+        if d.get("mode") in ("edit", "redraw"):
+            return self.add_from_image(d, prompt)
         size = parse_size(d, PHOTO_SIZES)
         steps = as_int(d.get("steps", 9), "步数", 1, 30)
         self.require("photo")
         return self.add("photo", prompt, _size=size, _steps=steps, _seed=as_seed(d), size="x".join(map(str, size)))
 
+    def add_from_image(self, d, prompt):
+        edit = d["mode"] == "edit"
+        side = as_int(d.get("side", 768), "大小", 512, 1024)
+        if side not in IMAGE_SIDES or d.get("strength", "medium") not in STRENGTHS:
+            raise UserError("不支持这个选项。")
+        steps = EDIT_STEPS if edit else as_int(d.get("steps", 9), "步数", 1, 30)
+        image = pick_image(d)
+        self.require("edit" if edit else "photo")
+        return self.add(
+            "photo", prompt, mode=d["mode"], size="", _side=side, _steps=steps, _seed=as_seed(d), _image=image,
+            _strength=STRENGTHS[d.get("strength", "medium")],
+        )  # fmt: skip
+
     def add_video(self, d):
         prompt = clean_prompt(d)
         size = parse_size(d, VIDEO_SIZES)
         secs = as_int(d.get("seconds", 2), "时长", 1, 5)
-        image = None
-        if d.get("image"):
-            image = safe_file(d["image"])
-            if image is None:
-                raise UserError("找不到选择的图片，请重新选择。")
+        image = pick_image(d) if d.get("image") else None
         self.require("video")
         return self.add(
             "video", prompt, _size=size, _secs=secs, _seed=as_seed(d), _image=image, size="x".join(map(str, size))
         )
 
     def require(self, group):
-        if not (PHOTO_BIN if group == "photo" else VIDEO_BIN).exists():
+        if not BINS[group].exists():
             raise UserError("这项功能还没安装好，请重新运行一次安装命令。")
         if not ready(group):
             raise UserError("请先下载模型。")
@@ -298,23 +322,51 @@ class Studio:
         self.update(job, status="done", progress=100, stage="完成", file="outputs/" + path.name)
 
     def run_photo(self, job):
-        (w, h), steps, seed = job["_size"], job["_steps"], job["_seed"]
+        steps, seed, mode = job["_steps"], job["_seed"], job.get("mode")
         out = OUT / f"photo_{time.strftime('%Y%m%d_%H%M%S')}_{seed}.png"
         self.update(job, stage="正在载入模型…", progress=3)
+        tmp = UPLOADS / f".{job['id']}.png"
+        try:
+            total = steps
+            if mode:
+                w, h = self.prepare_image(job, tmp)
+            else:
+                w, h = job["_size"]
+            if mode == "edit":
+                cmd = [EDIT_BIN, "--model", model_dir(GROUPS["edit"][0]["repo"]), "--image-paths", tmp]
+            else:
+                cmd = [PHOTO_BIN, "--model", model_dir(GROUPS["photo"][0]["repo"])]
+            if mode == "redraw":
+                cmd += ["--image", tmp, job["_strength"]]
+                total = steps - max(1, int(steps * job["_strength"]))  # 图生图会跳过前几步
+                if total < 1:
+                    raise UserError("步数太少了，请至少填 2 步。")
+            cmd += [
+                f"--prompt={job['title']}", "--width", w, "--height", h, "--steps", steps, "--seed", seed,
+                "--low-ram", "--output", out,
+            ]  # fmt: skip
 
-        def on_text(line):
-            m = re.search(r"(\d+)/(\d+)", line)
-            if "%|" in line and m and int(m[2]) == steps:
-                n = int(m[1])
-                stage = "正在解码并保存…" if n == steps else f"正在生成：第 {n}/{steps} 步"
-                self.update(job, stage=stage, progress=10 + 82 * n // steps)
+            def on_text(line):
+                m = re.search(r"(\d+)/(\d+)", line)
+                if "%|" in line and m and int(m[2]) == total:
+                    n = int(m[1])
+                    stage = "正在解码并保存…" if n == total else f"正在生成：第 {n}/{total} 步"
+                    self.update(job, stage=stage, progress=10 + 82 * n // total)
 
-        cmd = [
-            PHOTO_BIN, "--model", model_dir(GROUPS["photo"][0]["repo"]), f"--prompt={job['title']}",
-            "--width", w, "--height", h, "--steps", steps, "--seed", seed, "--low-ram", "--output", out,
-        ]  # fmt: skip
-        if self.execute(job, list(map(str, cmd)), on_text):
-            self.finish(job, out, {"prompt": job["title"], "size": job["size"], "steps": steps, "seed": seed})
+            if self.execute(job, list(map(str, cmd)), on_text):
+                meta = {"prompt": job["title"], "size": job["size"], "steps": steps, "seed": seed}
+                self.finish(job, out, meta | ({"mode": mode} if mode else {}))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def prepare_image(self, job, dst):
+        cmd = [PHOTO_PY, APP / "prepare_image.py", job["_image"], dst, job["_side"]]
+        r = subprocess.run(list(map(str, cmd)), capture_output=True, text=True, timeout=120, env=child_env())
+        if r.returncode:
+            raise UserError("这张图片打不开，可能已损坏。请换一张 JPG 或 PNG 试试。")
+        size = r.stdout.strip().splitlines()[-1]
+        self.update(job, size=size)
+        return map(int, size.split("x"))
 
     def run_video(self, job):
         (w, h), secs, seed, image = job["_size"], job["_secs"], job["_seed"], job["_image"]
@@ -460,6 +512,13 @@ def safe_file(rel):
     p = (ROOT / str(rel)).resolve()
     ok = p.parent in (OUT.resolve(), UPLOADS.resolve()) and p.is_file() and not p.name.startswith(".")
     return p if ok else None
+
+
+def pick_image(d):
+    image = safe_file(d["image"]) if d.get("image") else None
+    if image is None or image.suffix == ".mp4":
+        raise UserError("请先选择一张图片。")
+    return image
 
 
 def gallery():
