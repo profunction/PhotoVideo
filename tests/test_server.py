@@ -81,6 +81,9 @@ class ServerTest(unittest.TestCase):
                 d = cls.home / "models" / m["repo"].replace("/", "--")
                 d.mkdir(parents=True, exist_ok=True)
                 (d / ".aistudio-complete").touch()
+        d = cls.home / "models" / pose.OUTPAINT_MODEL["repo"].replace("/", "--")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / ".aistudio-complete").touch()
         for m in ("mflux-community--flux2-klein-4b-mflux-q4", "filipstrand--Z-Image-Turbo-mflux-4bit", "dgrauet--ltx-2.3-mlx-q4", "mlx-community--gemma-3-12b-it-4bit"):
             (cls.home / "models" / m).mkdir(parents=True)
             (cls.home / "models" / m / ".aistudio-complete").touch()
@@ -176,14 +179,14 @@ class ServerTest(unittest.TestCase):
         # 出图任务只能拿到骨架图，拿不到参考照片
         self.assertTrue(task["image"].endswith(skeleton + "_sd15.png"))
         self.assertNotIn(Path(up["file"]).name, json.dumps(task))
-        self.assertIn("nude", task["negative"])
+        self.assertEqual(task["negative"], pose.TEMPLATES["negative"])
         self.assertIn("grey hair", task["prompt"])
         self.assertEqual(list((self.home / "cache").glob("pose-*")), [])
         free = {"backend": "sd15", "skeleton": skeleton, "size": "768x1024", "extra": "dancing in the rain"}
         i = self.call("/api/pose", free)[1]["id"]
         self.assertEqual(self.wait(i, "done", "error")["title"], "dancing in the rain")
         prompt = json.loads((self.home / "pose-task").read_text())["prompt"]
-        self.assertEqual(prompt, "dancing in the rain, fictional adult person, fully clothed, single figure")
+        self.assertEqual(prompt, "dancing in the rain, adult")
         ok = {**POSE, "backend": "sdxl", "skeleton": skeleton}
         for bad in ({"skeleton": up["file"]}, {"extra": "Naked"}, {"extra": "without clothes"}, {"extra": "a teenager"}, {"extra": "短发"}, {"backend": "x"}, {"strength": "nan"}):
             self.assertEqual(self.call("/api/pose", {**ok, **bad})[0], 400, bad)
@@ -239,6 +242,33 @@ class ServerTest(unittest.TestCase):
                 self.assertEqual(self.call(path, {"prompt": p, "size": "768x768"})[0], 400, p)
         for p in ("把衣服换成红色", "穿着衬衫的人在海边", "a person wearing winter clothes", "脱下帽子", "裸眼3D广告牌"):
             self.assertIsNone(pose.NUDE.search(p), p)
+        self.assertTrue(pose.NUDE.search("remove her clothes"))
+        self.assertTrue(pose.NUDE.search("脱掉她的衣服"))
+
+    def test_outpaint(self):
+        self.assertEqual(self.call("/api/outpaint", {})[0], 400)
+        self.assertEqual(self.call("/api/outpaint", {"image": "outputs/none.png"})[0], 400)
+        _, up = self.call("/api/upload", b"img", {"X-Filename": "half.jpg"})
+        self.assertEqual(self.call("/api/outpaint", {"image": up["file"], "prompt": "remove her clothes"})[0], 400)
+        self.assertEqual(self.call("/api/outpaint", {"image": up["file"], "prompt": "脱掉她的衣服"})[0], 400)
+        self.assertEqual(self.call("/api/outpaint", {"image": up["file"], "prompt": "短发"})[0], 400)
+        i = self.call("/api/outpaint", {"image": up["file"], "prompt": "blue jeans"})[1]["id"]
+        job = self.wait(i, "done", "error")
+        self.assertEqual(job["status"], "done", job)
+        task = json.loads((self.home / "pose-task").read_text())
+        self.assertEqual(task["workflow"], "outpaint")
+        self.assertIn("full body, standing, legs and feet visible, wearing shoes, clothed", task["prompt"])
+        self.assertIn("blue jeans", task["prompt"])
+        self.assertIn("cropped", task["negative"])
+        self.assertIn("nude", task["negative"])
+        item = next(g for g in self.call("/api/gallery")[1] if g["file"] == job["file"])
+        self.assertEqual(item["mode"], "outpaint")
+        self.assertEqual(item["source"], Path(up["file"]).name)
+        i = self.call("/api/outpaint", {"image": job["file"]})[1]["id"]
+        job2 = self.wait(i, "done", "error")
+        self.assertEqual(job2["status"], "done", job2)
+        item2 = next(g for g in self.call("/api/gallery")[1] if g["file"] == job2["file"])
+        self.assertEqual(item2["source"], job["file"])
 
     def test_rejects_bad_input(self):
         for path, d in [
