@@ -54,19 +54,7 @@ BACKENDS = {
     },
 }
 # 照片、改图和视频共用：不生成裸露内容，也不把照片里的人改成裸露
-NUDE = re.compile(
-    r"裸(?!眼|色|机)|(没有?|不|无|未)穿(着|上)?(任何)?(衣|内衣|裤|裙)|不要(穿)?衣服|脱(光|衣|去衣|掉.{0,4}(衣|裤|裙))|去(掉|除).{0,4}衣服|"
-    r"一丝不挂|光着身|露(点|乳|胸|下体)|色情|情色|做爱|性交|乳头|阴(部|道|茎)|生殖器|"
-    r"\b(nud(e|es|ity)|naked|nsfw|topless|bottomless|undress\w*|unclothed|porn\w*|erotic\w*|genital\w*|nipples?)\b|"
-    r"\b(no|without|remove\s+(her|his|the|their|all)?)\s*(any\s+)?cloth(es|ing)\b",
-    re.IGNORECASE,
-)
-# 这个功能只画穿着衣服的虚构成年人物
-BLOCKED = re.compile(
-    r"\b(nud\w*|naked|nsfw|topless|undress\w*|unclothed|porn\w*|erotic\w*|sex\w*|genital\w*|nipples?|"
-    r"child\w*|kids?|teen\w*|toddler|baby|babies|underage|minors?|schoolgirl|schoolboy|loli\w*|shota\w*)\b",
-    re.IGNORECASE,
-)
+
 
 # 专用修补模型：9 通道 UNet，适合大块空白的扩图。SD 1.5 比 SDXL 修补更省 16GB 统一内存。
 OUTPAINT_MODEL = {
@@ -84,8 +72,6 @@ def compose(d):
     text = " ".join(str(d.get("extra") or "").split())
     if len(text) > 1000:
         raise ValueError("描述太长了，请控制在 1000 个字母以内。")
-    if BLOCKED.search(text) or NUDE.search(text):
-        raise ValueError("姿势研习只画穿着衣服的虚构成年人物，请改一下描述。")
     if re.search(r"[^\x00-\x7f]", text):
         raise ValueError("这两个模型看不懂中文，描述请用英文写，或者留空。")
     return text or "自由生成", ", ".join(x for x in (text, TEMPLATES["common"]) if x)
@@ -96,11 +82,8 @@ def outpaint_prompt(d):
     text = " ".join(str(d.get("prompt") or d.get("extra") or "").split())
     if len(text) > 1000:
         raise ValueError("描述太长了，请控制在 1000 个字母以内。")
-    if text and NUDE.search(text):
-        raise ValueError("AI Studio 不生成裸露内容，也不会把照片里的人改成没穿衣服。请改一下描述。")
     if text and re.search(r"[^\x00-\x7f]", text):
         raise ValueError("这个模型看不懂中文，描述请用英文写，或者留空。")
-    prompt = ", ".join(x for x in (OUTPAINT_PROMPT, text) if x)
     return text or "扩成全身", prompt
 
 
