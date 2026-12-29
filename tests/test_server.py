@@ -179,8 +179,13 @@ class ServerTest(unittest.TestCase):
         self.assertIn("nude", task["negative"])
         self.assertIn("grey hair", task["prompt"])
         self.assertEqual(list((self.home / "cache").glob("pose-*")), [])
+        free = {"backend": "sd15", "skeleton": skeleton, "size": "768x1024", "style": "", "extra": "dancing in the rain"}
+        i = self.call("/api/pose", free)[1]["id"]
+        self.assertEqual(self.wait(i, "done", "error")["title"], "dancing in the rain")
+        prompt = json.loads((self.home / "pose-task").read_text())["prompt"]
+        self.assertEqual(prompt, "dancing in the rain, fictional adult person, fully clothed, single figure")
         ok = {**POSE, "backend": "sdxl", "skeleton": skeleton}
-        for bad in ({"skeleton": up["file"]}, {"extra": "Naked"}, {"extra": "a teenager"}, {"extra": "短发"}, {"style": "x"}, {"backend": "x"}, {"strength": "nan"}):
+        for bad in ({"skeleton": up["file"]}, {"extra": "Naked"}, {"extra": "without clothes"}, {"extra": "a teenager"}, {"extra": "短发"}, {"style": "x"}, {"backend": "x"}, {"strength": "nan"}):
             self.assertEqual(self.call("/api/pose", {**ok, **bad})[0], 400, bad)
         i = self.call("/api/pose", {**ok, "extra": "cpu"})[1]["id"]
         self.assertIn("GPU", self.wait(i, "error")["error"])

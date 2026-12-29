@@ -17,6 +17,8 @@ from pathlib import Path
 import aiohttp
 from PIL import Image
 
+from convert import convert_folder
+
 HERE = Path(__file__).resolve().parent
 OOM = 137
 
@@ -154,7 +156,10 @@ def main():
     paths.write_text(json.dumps({"aistudio": {"base_path": str(root / "models"), **task["model_dirs"]}}), encoding="utf-8")
     annotators = work / "annotators/lllyasviel"
     annotators.mkdir(parents=True)
-    (annotators / "Annotators").symlink_to(root / "models/lllyasviel--Annotators")
+    original = root / "models/lllyasviel--Annotators"
+    if task["workflow"] == "skeleton":  # 只有提取骨架才用到姿势识别模型
+        convert_folder(original, original / "converted")
+    (annotators / "Annotators").symlink_to(original / "converted")
     for d in ("input", "output", "temp", "user"):
         (work / d).mkdir()
 

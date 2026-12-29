@@ -27,6 +27,6 @@
   "soft": {"name": "柔光", "text": "soft diffused north window light"},
   "back": {"name": "逆光", "text": "rim light from behind, clear silhouette"}
  },
- "common": "full body, single figure, plain neutral background, anatomy reference for artists",
+ "common": "single figure",
  "negative": "bad anatomy, extra limbs, distorted hands, extra fingers, fused fingers, cropped feet, multiple people, lowres, blurry, jpeg artifacts, watermark, text, signature, nude, nudity, naked, nsfw, child, teenager"
 }

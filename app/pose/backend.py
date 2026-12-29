@@ -71,18 +71,22 @@ BLOCKED = re.compile(
 
 
 def compose(d):
-    """把下拉选项和补充描述变成（中文标题，英文提示词）。选项不对时抛出 KeyError / ValueError。"""
-    picked = {k: TEMPLATES[group][str(d.get(k))] for k, group in CHOICES.items()}
+    """把选项和自由描述变成（中文标题，英文提示词）。选项都可以不指定；选项不对时抛出 KeyError / ValueError。"""
+    picked = {k: TEMPLATES[group][str(d[k])] for k, group in CHOICES.items() if d.get(k)}
     extra = " ".join(str(d.get("extra") or "").split())
-    if len(extra) > 400:
-        raise ValueError("补充描述太长了，请控制在 400 个字母以内。")
+    if len(extra) > 1000:
+        raise ValueError("描述太长了，请控制在 1000 个字母以内。")
+    if BLOCKED.search(extra) or NUDE.search(extra):
+        raise ValueError("姿势研习只画穿着衣服的虚构成年人物，请改一下描述。")
     if re.search(r"[^\x00-\x7f]", extra):
-        raise ValueError("这两个模型看不懂中文，补充描述请用英文写，或者留空。")
-    if BLOCKED.search(extra):
-        raise ValueError("姿势研习只画穿着衣服的虚构成年人物，请改一下补充描述。")
-    text = [picked[k]["text"] for k in ("style", "person", "build", "clothes", "light")]
-    title = " · ".join(picked[k]["name"] for k in CHOICES)
-    return title + (f" · {extra}" if extra else ""), ", ".join([*text[:4], *([extra] if extra else []), text[4], TEMPLATES["common"]])
+        raise ValueError("这两个模型看不懂中文，描述请用英文写，或者留空。")
+    text = {k: v["text"] for k, v in picked.items()}
+    # 不指定时也固定是穿着衣服的虚构成年人
+    text.setdefault("person", "fictional adult person")
+    text.setdefault("clothes", "fully clothed")
+    order = [text.get("style"), extra, text["person"], text.get("build"), text["clothes"], text.get("light"), TEMPLATES["common"]]
+    title = " · ".join([v["name"] for v in picked.values()] + ([extra] if extra else []))
+    return title or "自由生成", ", ".join(x for x in order if x)
 
 
 def command(root, work, task):
